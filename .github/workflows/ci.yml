@@ -1,0 +1,40 @@
+name: Controller checks
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.5'
+      - uses: azure/setup-kubectl@v4
+        with:
+          version: 'v1.34.9'
+      - name: Check generated deepcopy and CRDs
+        run: |
+          make generate manifests
+          git add --intent-to-add -- api/v1alpha1 config/crd
+          git diff --exit-code -- api/v1alpha1 config/crd
+      - run: make test
+      - run: make vet
+      - run: make build
+      - name: Check container build
+        run: docker build -t oce-resource-controller:dev .
+  race:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.5'
+      - run: go test -race ./...

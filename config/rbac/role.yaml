@@ -1,0 +1,44 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: oce-resource-controller
+rules:
+  # The manager reads declarations and uses Update to set or clear its finalizer.
+  - apiGroups: ["oce.openclaw.dev"]
+    resources:
+      - oceconnections
+      - ocenamespaces
+      - oceconnectiontemplates
+      - ocecredentialsources
+      - ocepluginreleases
+      - oceagents
+    verbs: ["get", "list", "watch", "update"]
+  - apiGroups: ["oce.openclaw.dev"]
+    resources:
+      - oceconnections/status
+      - ocenamespaces/status
+      - oceconnectiontemplates/status
+      - ocecredentialsources/status
+      - ocepluginreleases/status
+      - oceagents/status
+      - oceconnections/finalizers
+      - ocenamespaces/finalizers
+      - oceconnectiontemplates/finalizers
+      - ocecredentialsources/finalizers
+      - ocepluginreleases/finalizers
+      - oceagents/finalizers
+    verbs: ["update"]
+  - apiGroups: [""]
+    resources: ["secrets", "configmaps"]
+    verbs: ["get", "list", "watch"]
+  # Creation cannot be restricted by resourceNames. Renew only our lease.
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["create"]
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    resourceNames: ["oce-resource-controller.oce.openclaw.dev"]
+    verbs: ["get", "update"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create", "patch"]

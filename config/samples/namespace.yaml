@@ -1,0 +1,9 @@
+apiVersion: oce.openclaw.dev/v1alpha1
+kind: OceNamespace
+metadata:
+  name: example-team
+spec:
+  suspend: true
+  connectionRef:
+    name: example-connection
+  name: example-team

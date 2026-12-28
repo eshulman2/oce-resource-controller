@@ -1,0 +1,25 @@
+apiVersion: oce.openclaw.dev/v1alpha1
+kind: OceAgent
+metadata:
+  name: example-agent
+spec:
+  suspend: true
+  connectionRef:
+    name: example-connection
+  namespaceRef:
+    name: example-team
+  name: example-agent
+  runtimeState: Running
+  executionMode: dedicated
+  # Supply the non-secret native configuration for your chosen OCE harness.
+  configuration: {}
+  harnessCredentialSourceRef:
+    name: example-model-login
+  credentialSources:
+    - sourceRef:
+        name: example-service-key
+  workspaceFiles:
+    - name: AGENTS.md
+      configMapKeyRef:
+        name: example-workspace
+        key: instructions

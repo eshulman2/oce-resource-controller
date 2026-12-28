@@ -1,0 +1,14 @@
+**
+!go.mod
+!go.sum
+!cmd/
+!cmd/*.go
+!api/
+!api/v1alpha1/
+!api/v1alpha1/*.go
+!internal/
+!internal/controller/
+!internal/controller/*.go
+!internal/oce/
+!internal/oce/*.go
+**/*_test.go

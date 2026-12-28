@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: example-workspace
+data:
+  instructions: |
+    Write a short summary of the supplied text.
