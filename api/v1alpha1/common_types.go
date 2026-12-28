@@ -43,6 +43,21 @@ type ResourceStatus struct {
 	ConfigurationGeneration int64  `json:"configurationGeneration,omitempty"`
 	DesiredRevision         string `json:"desiredRevision,omitempty"`
 	ActiveRevision          string `json:"activeRevision,omitempty"`
+	// ConfigurationOwned distinguishes created configurations from shared adopted ones.
+	ConfigurationOwned bool `json:"configurationOwned,omitempty"`
+	// PendingOperation records admission intent before a non-idempotent call.
+	PendingOperation string `json:"pendingOperation,omitempty"`
+	// PreviousRevision is the last visible revision before deploy admission.
+	PreviousRevision string `json:"previousRevision,omitempty"`
+	// NativeAdminAtCreation records a create-only option the API cannot read back.
+	NativeAdminAtCreation *bool `json:"nativeAdminAtCreation,omitempty"`
+	// DeletionSecretUID, resource version and key pin the API credential selector
+	// across deletion admission and subsequent absence checks. No material is stored.
+	DeletionSecretUID             types.UID `json:"deletionSecretUID,omitempty"`
+	DeletionSecretResourceVersion string    `json:"deletionSecretResourceVersion,omitempty"`
+	DeletionSecretKey             string    `json:"deletionSecretKey,omitempty"`
+	// ObservedSecretKey is the selected Kubernetes data key, never its value.
+	ObservedSecretKey string `json:"observedSecretKey,omitempty"`
 	// Secret metadata identifies which version supplied write-only credential material.
 	ObservedSecretUID             types.UID `json:"observedSecretUID,omitempty"`
 	ObservedSecretResourceVersion string    `json:"observedSecretResourceVersion,omitempty"`

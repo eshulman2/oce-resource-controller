@@ -50,6 +50,9 @@ func run(namespace string, interval time.Duration, leaderElect bool, probeAddr s
 	if err != nil {
 		return fmt.Errorf("create manager: %w", err)
 	}
+	if err := controller.SetupControllers(manager, namespace, interval); err != nil {
+		return fmt.Errorf("register OCE controllers: %w", err)
+	}
 	if err := manager.AddHealthzCheck("healthz", healthz.Ping); err != nil {
 		return err
 	}

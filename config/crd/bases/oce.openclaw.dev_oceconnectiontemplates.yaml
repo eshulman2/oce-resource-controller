@@ -175,22 +175,51 @@ spec:
                 description: ConfigurationID identifies the OCE configuration associated
                   with an agent.
                 type: string
+              configurationOwned:
+                description: ConfigurationOwned distinguishes created configurations
+                  from shared adopted ones.
+                type: boolean
               connectionUID:
                 description: ConnectionUID and EndpointHash bind ownership to the
                   original connection and endpoint.
+                type: string
+              deletionSecretKey:
+                type: string
+              deletionSecretResourceVersion:
+                type: string
+              deletionSecretUID:
+                description: |-
+                  DeletionSecretUID, resource version and key pin the API credential selector
+                  across deletion admission and subsequent absence checks. No material is stored.
                 type: string
               desiredRevision:
                 type: string
               endpointHash:
                 type: string
+              nativeAdminAtCreation:
+                description: NativeAdminAtCreation records a create-only option the
+                  API cannot read back.
+                type: boolean
               observedGeneration:
                 format: int64
                 type: integer
+              observedSecretKey:
+                description: ObservedSecretKey is the selected Kubernetes data key,
+                  never its value.
+                type: string
               observedSecretResourceVersion:
                 type: string
               observedSecretUID:
                 description: Secret metadata identifies which version supplied write-only
                   credential material.
+                type: string
+              pendingOperation:
+                description: PendingOperation records admission intent before a non-idempotent
+                  call.
+                type: string
+              previousRevision:
+                description: PreviousRevision is the last visible revision before
+                  deploy admission.
                 type: string
               remoteID:
                 description: RemoteID is the identifier returned by OCE for a created
