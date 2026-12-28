@@ -64,6 +64,13 @@ type OceAgentSpec struct {
 	Configuration     runtime.RawExtension    `json:"configuration"`
 	Plugins           []AgentPlugin           `json:"plugins,omitempty"`
 	CredentialSources []AgentCredentialSource `json:"credentialSources,omitempty"`
+	// NetworkPolicy manages network additions only when present.
+	NetworkPolicy *AgentNetworkPolicy `json:"networkPolicy,omitempty"`
+	// Automations is unmanaged when absent. An empty list removes only owned jobs.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	Automations []Automation `json:"automations,omitzero"`
 	// +listType=map
 	// +listMapKey=name
 	// +kubebuilder:validation:MaxItems=4

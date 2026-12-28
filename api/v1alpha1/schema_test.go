@@ -1,7 +1,6 @@
 package v1alpha1_test
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"k8s.io/apiextensions-apiserver/pkg/apiserver/schema/cel"
 	"k8s.io/apiextensions-apiserver/pkg/apiserver/schema/listtype"
 	"k8s.io/apiextensions-apiserver/pkg/apiserver/validation"
+	"k8s.io/apimachinery/pkg/util/json"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	celconfig "k8s.io/apiserver/pkg/apis/cel"
 	"sigs.k8s.io/yaml"
@@ -21,7 +21,10 @@ import (
 
 // Run the generated CRD rules with the validators used by the Kubernetes API server.
 func TestAdmission(t *testing.T) {
+	const rule = `{"id":"docs","binary":"/usr/bin/curl","host":"docs.example.test","ports":[{"from":443,"to":443}]}`
+	const job = `{"name":"review","enabled":false,"prompt":"Review","schedule":{"kind":"every","everyMs":1000}}`
 	const common = `"connectionRef":{"name":"server"}`
+	const ceiling = common + `,"adoptID":"ins_123e4567-e89b-42d3-a456-426614174000"`
 	const scoped = common + `,"namespaceRef":{"name":"team"}`
 	const agent = scoped + `,"name":"review","configuration":{},"runtimeState":"Running"`
 	const archiveSHA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -47,6 +50,29 @@ func TestAdmission(t *testing.T) {
 		{"unpinned archive", "ocepluginreleases", scoped + `,"source":{"archiveConfigMapKeyRef":{"name":"package","key":"archive"}}`, false},
 		{"space in git hostname", "ocepluginreleases", release + `,"source":{"git":{"repositoryURL":"https://invalid host/example/repo","commit":"0123456789abcdef0123456789abcdef01234567"}}`, false},
 		{"moving branch", "ocepluginreleases", release + `,"source":{"git":{"repositoryURL":"https://github.com/example/repo","commit":"main"}}`, false},
+		{"ceiling", "ocenetworkpolicyceilings", ceiling + `,"rules":[` + rule + `]`, true},
+		{"ceiling needs adoption", "ocenetworkpolicyceilings", common + `,"rules":[]`, false},
+		{"ceiling wrong adoption", "ocenetworkpolicyceilings", common + `,"adoptID":"agent","rules":[]`, false},
+		{"ceiling needs rules", "ocenetworkpolicyceilings", ceiling, false},
+		{"ceiling explicit empty", "ocenetworkpolicyceilings", ceiling + `,"rules":[]`, true},
+		{"duplicate rule IDs", "ocenetworkpolicyceilings", ceiling + `,"rules":[` + rule + "," + rule + `]`, false},
+		{"inverted ports", "ocenetworkpolicyceilings", ceiling + `,"rules":[` + strings.Replace(rule, "443", "444", 1) + `]`, false},
+		{"explicit network and job clears", "oceagents", agent + `,"networkPolicy":{"additions":[]},"automations":[]`, true},
+		{"network requires additions", "oceagents", agent + `,"networkPolicy":{}`, false},
+		{"grant and job", "oceagents", agent + `,"networkPolicy":{"additions":[` + rule + `]},"automations":[` + job + `]`, true},
+		{"explicit binary", "oceagents", agent + `,"networkPolicy":{"additions":[` + strings.Replace(rule, `"binary":"/usr/bin/curl",`, "", 1) + `]}`, false},
+		{"relative binary", "oceagents", agent + `,"networkPolicy":{"additions":[` + strings.Replace(rule, "/usr", "usr", 1) + `]}`, false},
+		{"invalid host", "oceagents", agent + `,"networkPolicy":{"additions":[` + strings.Replace(rule, "docs.", "https://", 1) + `]}`, false},
+		{"bad port", "oceagents", agent + `,"networkPolicy":{"additions":[` + strings.Replace(rule, "443", "0", 1) + `]}`, false},
+		{"duplicate jobs", "oceagents", agent + `,"automations":[` + job + "," + job + `]`, false},
+		{"explicit enabled", "oceagents", agent + `,"automations":[` + strings.Replace(job, `"enabled":false,`, "", 1) + `]`, false},
+		{"invalid interval", "oceagents", agent + `,"automations":[` + strings.Replace(job, "1000", "9007199254740992", 1) + `]`, false},
+		{"zero interval", "oceagents", agent + `,"automations":[` + strings.Replace(job, "1000", "0", 1) + `]`, false},
+		{"at", "oceagents", agent + `,"automations":[` + strings.Replace(job, `"every","everyMs":1000`, `"at","at":"2030-02-01T11:00:00Z"`, 1) + `]`, true},
+		{"invalid date", "oceagents", agent + `,"automations":[` + strings.Replace(job, `"every","everyMs":1000`, `"at","at":"Monday"`, 1) + `]`, false},
+		{"cron", "oceagents", agent + `,"automations":[` + strings.Replace(job, `"every","everyMs":1000`, `"cron","expr":"0 8 * * *","tz":"UTC"`, 1) + `]`, true},
+		{"ambiguous schedule", "oceagents", agent + `,"automations":[` + strings.Replace(job, `"every"`, `"every","tz":"UTC"`, 1) + `]`, false},
+		{"missing expression", "oceagents", agent + `,"automations":[` + strings.Replace(job, `"every","everyMs":1000`, `"cron"`, 1) + `]`, false},
 		{"no workspace", "oceagents", agent, true},
 		{"inline empty content", "oceagents", agent + `,"workspaceFiles":[` + file + `]`, true},
 		{"workspace from config map", "oceagents", agent + `,"workspaceFiles":[{"name":"USER.md","configMapKeyRef":{"name":"workspace","key":"user"}}]`, true},
@@ -104,7 +130,7 @@ func TestInstallableCRDs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(paths) != 6 {
+	if len(paths) != 7 {
 		t.Fatalf("found %d CRDs", len(paths))
 	}
 	for _, path := range paths {
