@@ -83,18 +83,35 @@ func (s *session) syncAutomations(desired []api.Automation) error {
 			return s.removeJob(i, restored)
 		}
 	}
+	// Keep a terminal job's claim and report it once independent removals
+	// and pauses have drained. Never start, adopt or re-arm jobs around it.
+	var blocked error
 	for i, j := range st.Automations {
 		d, keep := byName[j.Name]
-		if !keep {
-			return s.removeJob(i, false)
+		if blocked != nil && keep && (d.Enabled || j.JobID == "") {
+			continue
 		}
-		if j.JobID == "" {
+		switch {
+		case !keep:
+			err = s.removeJob(i, false)
+		case j.JobID == "":
 			return s.adoptJob(i, d)
+		default:
+			err = s.syncJob(i, definition(d))
 		}
-		if err := s.syncJob(i, definition(d)); err != nil {
+		if err == missingJob || err == finishedJob || err == unsupportedJob {
+			if blocked == nil {
+				blocked = err
+			}
+			continue
+		}
+		if err != nil {
 			return err
 		}
 		delete(byName, j.Name)
+	}
+	if blocked != nil {
+		return blocked
 	}
 	for _, d := range desired {
 		if _, exists := byName[d.Name]; !exists {
@@ -260,10 +277,13 @@ func (s *session) removeJob(i int, restored bool) error {
 		// A hidden job, or a timed-out DELETE with no receipt, is not proof of absence.
 		switch j.PendingOperation {
 		case "AwaitDelete":
+			s.clearDeletionKey()
 			if restored && j.ScheduleKind == "at" {
+				// Deletion is confirmed. Retain the identity to prevent
+				// replaying this one-time job after its name was restored.
+				j.PendingOperation = ""
 				return missingJob
 			}
-			s.clearDeletionKey()
 			st.Automations = slices.Delete(st.Automations, i, i+1)
 			return observing
 		case "Delete":

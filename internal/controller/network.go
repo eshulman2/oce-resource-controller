@@ -60,6 +60,11 @@ func (s *session) syncNetwork(spec *api.AgentNetworkPolicy, active string) error
 	if err != nil {
 		return err
 	}
+	// The policy GET resolves the active revision again. A rollout can
+	// leave historical live proof for the revision we just verified.
+	if active != "" && v.DefaultsRevisionID != active {
+		return policyUnconfirmed
+	}
 	if st.NetworkPolicy == nil {
 		st.NetworkPolicy = &api.NetworkPolicyStatus{}
 	}
@@ -141,13 +146,13 @@ func (s *session) enforceNetwork(v *oce.NetworkPolicyView, active string) error 
 	if n.ApplicationRevisionID == active && n.ApplicationState == "failed" {
 		return policyFailed
 	}
-	deployed := v.DefaultsRevisionID == active && v.DeployedPolicyVersion == v.Policy.Version
+	deployed := v.DeployedPolicyVersion == v.Policy.Version
 	if v.Enforced(active) && (n.PendingOperation != verifyDeployment || deployed) {
 		n.PendingOperation = ""
 		s.policyProof = active
 		return nil
 	}
-	if n.PendingOperation == verifyDeployment || n.ApplicationRevisionID == active || v.DefaultsRevisionID != active || v.DeployedPolicyVersion == 0 {
+	if n.PendingOperation == verifyDeployment || n.ApplicationRevisionID == active || v.DeployedPolicyVersion == 0 {
 		return policyUnconfirmed
 	}
 	if !v.EditingEnabled {

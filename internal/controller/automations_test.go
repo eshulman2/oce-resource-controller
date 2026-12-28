@@ -273,3 +273,113 @@ func TestAutomationDeleteCannotTrustChangedKey(t *testing.T) {
 		t.Fatal("released claim using a changed credential")
 	}
 }
+
+func TestAutomationMissingOneTimeDoesNotBlockIndependentWork(t *testing.T) {
+	for _, tc := range []struct {
+		name                 string
+		missingFirst, remove bool
+	}{
+		{"remove after missing", true, true}, {"remove before missing", false, true},
+		{"pause after missing", true, false}, {"pause before missing", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, a := automationAgent(t)
+			if tc.remove {
+				a.Spec.Automations = []api.Automation{}
+			} else {
+				a.Spec.Automations = append(a.Spec.Automations, api.Automation{Name: "past", Schedule: api.AutomationSchedule{Kind: "at", At: "2001-01-01T00:00:00Z"}, Prompt: "private-past"})
+			}
+			f.save(a)
+			past := api.AutomationStatus{Name: "past", JobID: "old", ScheduleKind: "at", ConfigRevision: "1"}
+			recurring := api.AutomationStatus{Name: "review", JobID: "job:1", ScheduleKind: "every", ConfigRevision: "1"}
+			a.Status.Automations = []api.AutomationStatus{recurring, past}
+			if tc.missingFirst {
+				a.Status.Automations = []api.AutomationStatus{past, recurring}
+			}
+			if err := f.Status().Update(t.Context(), a); err != nil {
+				t.Fatal(err)
+			}
+			f.runningRevision(revID)
+			if tc.missingFirst {
+				f.expect("GET "+jobsPath+"/old", 404, nil)
+			}
+			live := nativeJob("live")
+			live["enabled"] = true
+			f.expect("GET "+jobPath, 200, live)
+			if tc.remove {
+				f.expect("DELETE "+jobPath+"?expectedConfigRevision=live", 204, nil)
+			} else {
+				f.expect("PATCH "+jobPath, 200, nativeJob("new"), func(body map[string]any) {
+					if body["expectedConfigRevision"] != "live" || body["enabled"] != false {
+						t.Error("pause not guarded by live revision")
+					}
+				})
+			}
+			f.run(a)
+			readyReason(t, a.Status, "Progressing")
+			if tc.remove {
+				f.runningRevision(revID)
+				f.expect("GET "+jobPath, 404, nil)
+				f.run(a)
+				if len(a.Status.Automations) != 1 || a.Status.DeletionSecretUID != "" {
+					t.Fatal("did not finish independent removal")
+				}
+			}
+			f.runningRevision(revID)
+			if !tc.remove && !tc.missingFirst {
+				f.expect("GET "+jobPath, 200, nativeJob("new"))
+			}
+			f.expect("GET "+jobsPath+"/old", 404, nil)
+			if !tc.remove && tc.missingFirst {
+				f.expect("GET "+jobPath, 200, nativeJob("new"))
+			}
+			f.run(a)
+			readyReason(t, a.Status, "OneTimeAutomationMissing")
+			found := false
+			for _, j := range a.Status.Automations {
+				if j == past {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatal("lost the missing one-time job binding")
+			}
+		})
+	}
+}
+
+func TestAutomationRestoredOneTimeAfterConfirmedDeleteRetainsClaimOnly(t *testing.T) {
+	f, a := automationAgent(t)
+	a.Spec.Automations = append(a.Spec.Automations, api.Automation{Name: "past", Schedule: api.AutomationSchedule{Kind: "at", At: "2001-01-01T00:00:00Z"}, Prompt: "private-past"})
+	f.save(a)
+	a.Status.Automations = []api.AutomationStatus{{Name: "past", JobID: "old", ScheduleKind: "at", ConfigRevision: "1", PendingOperation: "AwaitDelete"}}
+	if err := f.Status().Update(t.Context(), a); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		f.runningRevision(revID)
+		f.expect("GET "+jobsPath+"/old", 404, nil)
+		f.run(a)
+		readyReason(t, a.Status, "OneTimeAutomationMissing")
+		if len(a.Status.Automations) != 1 || a.Status.Automations[0].JobID != "old" || a.Status.Automations[0].PendingOperation != "" || a.Status.DeletionSecretUID != "" {
+			t.Fatal("retained deletion pin or lost one-time claim")
+		}
+	}
+}
+
+func TestAutomationAccessDenialBlocksFurtherJobOperations(t *testing.T) {
+	f, a := automationAgent(t)
+	a.Spec.Automations = []api.Automation{}
+	f.save(a)
+	a.Status.Automations = []api.AutomationStatus{
+		{Name: "past", JobID: "old", ScheduleKind: "at", ConfigRevision: "1"},
+		{Name: "review", JobID: "job:1", ScheduleKind: "every", ConfigRevision: "1"},
+	}
+	if err := f.Status().Update(t.Context(), a); err != nil {
+		t.Fatal(err)
+	}
+	f.runningRevision(revID)
+	f.expect("GET "+jobsPath+"/old", 403, nil)
+	f.run(a)
+	readyReason(t, a.Status, "AccessDenied")
+}

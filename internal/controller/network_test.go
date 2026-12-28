@@ -275,3 +275,32 @@ func TestNetworkNoRestartOnPreviewRefusal(t *testing.T) {
 	f.run(a)
 	readyReason(t, a.Status, "AccessDenied")
 }
+
+func TestNetworkHistoricalLiveProofCannotAuthorizeANewerRevision(t *testing.T) {
+	f, a := managedNetwork(t)
+	v := policyView()
+	v.Policy.Application = application("applied")
+	v.Policy.Applied = &oce.NetworkApplied{RevisionID: revID, PolicyVersion: 2}
+	f.runningPolicy(v)
+	f.run(a)
+	readyReason(t, a.Status, "Ready")
+	// OCE rolls over between the agent and policy GETs. The previous live
+	// confirmation is still present but the new revision has not been checked.
+	a.Spec.WorkspaceFiles = []api.WorkspaceFile{{Name: "USER.md", Inline: ptr.To("document")}}
+	a.Spec.Automations = []api.Automation{{Name: "scheduled", Prompt: "private-test", Schedule: api.AutomationSchedule{Kind: "every", EveryMs: 60000}}}
+	f.save(a)
+	v.DefaultsRevisionID = nextRev
+	v.DeployedPolicyVersion = 2
+	f.runningPolicy(v)
+	f.run(a)
+	readyReason(t, a.Status, "PolicyUnconfirmed")
+	if a.Status.NetworkPolicy.EnforcedRevisionID != "" || meta.IsStatusConditionTrue(a.Status.Conditions, "NetworkPolicyEnforced") {
+		t.Fatal("stale enforcement status")
+	}
+	// The same contradiction must also prevent edits and disruptive fallback.
+	v.Policy.Additions = remoteRules()
+	v.Capability.Live = false
+	f.runningPolicy(v)
+	f.run(a)
+	readyReason(t, a.Status, "PolicyUnconfirmed")
+}
