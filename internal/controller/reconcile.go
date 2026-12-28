@@ -131,7 +131,7 @@ func (s *session) condition(err error) {
 	s.networkCondition()
 	condition := metav1.Condition{Type: "Ready", Status: metav1.ConditionTrue, Reason: "Ready", Message: "The declared state matches the remote observation.", ObservedGeneration: s.obj.GetGeneration()}
 	if s.managed == nil {
-		condition.Message = "Authenticated namespace listing succeeded. Server revision is unverified."
+		condition.Message = "Authenticated namespace probe succeeded. Server revision is unverified."
 	}
 	if err != nil {
 		condition.Status = metav1.ConditionFalse
@@ -255,6 +255,10 @@ func (s *session) sync() error {
 	}
 	switch o := s.obj.(type) {
 	case *api.OCEConnection:
+		if o.Spec.ProbeNamespaceID != "" {
+			_, err := s.remote.GetNamespace(s.ctx, o.Spec.ProbeNamespaceID)
+			return err
+		}
 		_, err := s.remote.ListNamespaces(s.ctx)
 		return err
 	case *api.OceNetworkPolicyCeiling:

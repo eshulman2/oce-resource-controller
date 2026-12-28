@@ -12,7 +12,7 @@ All declarations use `oce.openclaw.dev/v1alpha1` and live in one Kubernetes name
 
 | Kind | Implemented behavior | Limits |
 | --- | --- | --- |
-| `OCEConnection` | Probes authenticated namespace listing. Selects an HTTPS origin, local API-key Secret and optional CA Secret. | A nonempty `expectedServerCommit` reports `Unsupported` and blocks writes through the connection. |
+| `OCEConnection` | Probes one configured namespace with a namespace-scoped key, or the namespace list when no probe namespace is set. Selects an HTTPS origin, local API-key Secret and optional CA Secret. | A nonempty `expectedServerCommit` reports `Unsupported` and blocks writes through the connection. |
 | `OceNamespace` | Creates or adopts a namespace by explicit ID and waits for provisioning. | Name and backing namespace are creation-time fields. Remote deletion is blocked while the namespace exists because OCE can cascade to other resources. |
 | `OceConnectionTemplate` | Creates, adopts and updates namespace-owned static templates, including display name and destinations. Each destination has one HTTP method. | Template management requires an OCE installation-administrator grant. |
 | `OceCredentialSource` | Creates static sources, updates configuration and rotates write-only material from a local Secret. Can adopt existing sources by ID. | Non-static sources support metadata-only adoption. An adopted source without a Secret or declared config retains its external configuration. |
@@ -23,6 +23,8 @@ All declarations use `oce.openclaw.dev/v1alpha1` and live in one Kubernetes name
 | `OcePluginRelease` | The API type is installed so a declaration can report `Unsupported`. | The controller cannot observe or remove published releases in this profile. Plugin publication, Git import and an agent's `pluginReleaseRef` are unsupported. Enabled plugins require a pinned imported ID. Bare hosted or bundled catalog names cannot select a verifiable release. |
 
 **Deletion rules also apply to adopted resources.** Keep one declaration per remote object across all controller installations. A missing bound object or a request with an unknown outcome can require administrator intervention. See the [ownership and recovery guide](docs/operations.md).
+
+For a suspended CVE Agent with triage and coding job declarations, see the [CVE kind example](config/examples/cve-workflow). It documents the live API compatibility checks required before resuming the workflow.
 
 ## Development
 

@@ -36,6 +36,10 @@ func TestAdmission(t *testing.T) {
 		valid              bool
 	}{
 		{"https", "oceconnections", connection + `,"url":"https://api.example.test"`, true},
+		{"namespace-scoped probe", "oceconnections", connection + `,"url":"https://api.example.test","probeNamespaceID":"ns_01234567-0123-4123-8123-0123456789ab"`, true},
+		{"empty probe namespace", "oceconnections", connection + `,"url":"https://api.example.test","probeNamespaceID":""`, false},
+		{"invalid probe namespace", "oceconnections", connection + `,"url":"https://api.example.test","probeNamespaceID":"other"`, false},
+		{"probe namespace traversal", "oceconnections", connection + `,"url":"https://api.example.test","probeNamespaceID":"../namespaces"`, false},
 		{"port outside range", "oceconnections", connection + `,"url":"https://api.example.test:99999"`, false},
 		{"IPv4-mapped IPv6", "oceconnections", connection + `,"url":"https://[::ffff:192.0.2.1]"`, true},
 		{"http", "oceconnections", connection + `,"url":"http://api.example.test"`, false},
