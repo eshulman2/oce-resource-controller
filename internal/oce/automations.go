@@ -165,10 +165,35 @@ func (c *Client) DeleteAutomation(ctx context.Context, ns, agent, id, expectedCo
 
 // AutomationRun excludes prompt output, execution logs and delivery details.
 type AutomationRun struct {
+	TS     int64  `json:"ts"`
 	JobID  string `json:"jobId"`
-	RunID  string `json:"runId"`
+	RunID  string `json:"runId,omitempty"`
 	Action string `json:"action"`
-	Status string `json:"status"`
+	Status string `json:"status,omitempty"`
+}
+
+// A finished log entry may have neither a run identifier nor a status.
+// Distinguish absence from explicit null or an invalid value.
+func (r *AutomationRun) UnmarshalJSON(data []byte) error {
+	var wire struct {
+		TS     *int64          `json:"ts"`
+		JobID  string          `json:"jobId"`
+		Action string          `json:"action"`
+		RunID  json.RawMessage `json:"runId"`
+		Status json.RawMessage `json:"status"`
+	}
+	if json.Unmarshal(data, &wire) != nil || wire.TS == nil || *wire.TS < 0 || wire.JobID == "" || wire.Action != "finished" {
+		return ErrProtocol
+	}
+	run := AutomationRun{TS: *wire.TS, JobID: wire.JobID, Action: wire.Action}
+	if wire.RunID != nil && (json.Unmarshal(wire.RunID, &run.RunID) != nil || run.RunID == "") {
+		return ErrProtocol
+	}
+	if wire.Status != nil && (json.Unmarshal(wire.Status, &run.Status) != nil || !oneOf(run.Status, "ok", "error", "skipped")) {
+		return ErrProtocol
+	}
+	*r = run
+	return nil
 }
 
 type nativePage struct {
@@ -266,10 +291,12 @@ func (c *Client) ListAutomationRuns(ctx context.Context, ns, agent, id string) (
 			return 0, ErrProtocol
 		}
 		for _, run := range p.Entries {
-			if run.JobID != id || run.RunID == "" || run.Action != "finished" || run.Status == "" || seen[run.RunID] {
+			if run.JobID != id || seen[run.RunID] {
 				return 0, ErrProtocol
 			}
-			seen[run.RunID] = true
+			if run.RunID != "" {
+				seen[run.RunID] = true
+			}
 			runs = append(runs, run)
 		}
 		return len(p.Entries), nil

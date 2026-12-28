@@ -40,8 +40,8 @@ func TestNativeAutomationLifecycle(t *testing.T) {
 	if err := c.DeleteAutomation(ctx, nsID, agtID, "job:1", "r+1&z"); err != nil {
 		t.Fatal(err)
 	}
-	c = contractClient(t, "GET", automationsPath+"/job:1/runs?limit=25&offset=0", "", 200, `{"entries":[{"jobId":"job:1","runId":"run:1","action":"finished","status":"ok","summary":"private"}],"nextOffset":null}`)
-	if runs, err := c.ListAutomationRuns(ctx, nsID, agtID, "job:1"); err != nil || len(runs) != 1 || runs[0].RunID != "run:1" || runs[0].Status != "ok" {
+	c = contractClient(t, "GET", automationsPath+"/job:1/runs?limit=25&offset=0", "", 200, `{"entries":[{"ts":1,"jobId":"job:1","runId":"run:1","action":"finished","status":"ok","summary":"private"}],"nextOffset":null}`)
+	if runs, err := c.ListAutomationRuns(ctx, nsID, agtID, "job:1"); err != nil || len(runs) != 1 || runs[0].TS != 1 || runs[0].RunID != "run:1" || runs[0].Status != "ok" {
 		t.Fatalf("runs %+v %v", runs, err)
 	}
 }
@@ -74,7 +74,7 @@ func TestNativePages(t *testing.T) {
 			t.Errorf("accepted %s: %v", bad, err)
 		}
 	}
-	c = fixtureClient(t, 200, dataEnvelope(`{"entries":[{"jobId":"other","runId":"run","action":"finished","status":"ok"}],"nextOffset":null}`))
+	c = fixtureClient(t, 200, dataEnvelope(`{"entries":[{"ts":1,"jobId":"other","runId":"run","action":"finished","status":"ok"}],"nextOffset":null}`))
 	if _, err := c.ListAutomationRuns(ctx, nsID, agtID, "job:1"); !errors.Is(err, ErrProtocol) {
 		t.Errorf("wrong job: %v", err)
 	}
@@ -141,5 +141,47 @@ func TestNativeInputAndNormalization(t *testing.T) {
 	job, err := fixtureClient(t, 201, dataEnvelope(native)).CreateAutomation(ctx, nsID, agtID, in)
 	if err != nil || !job.Matches(in) {
 		t.Fatalf("equivalent instant %v %v", job, err)
+	}
+}
+
+func TestAutomationRunPagesAllowMissingOptionalFields(t *testing.T) {
+	c := checkedClient(t, options(t, func(w http.ResponseWriter, r *http.Request) {
+		var data string
+		switch r.URL.Query().Get("offset") {
+		case "0":
+			data = `{"entries":[{"ts":0,"jobId":"job:1","action":"finished"},{"ts":1,"jobId":"job:1","action":"finished","runId":"r1","status":"error"}],"nextOffset":2}`
+		case "2":
+			data = `{"entries":[{"ts":2,"jobId":"job:1","action":"finished","status":"skipped"},{"ts":3,"jobId":"job:1","action":"finished","runId":"r2"}],"nextOffset":null}`
+		default:
+			t.Errorf("unexpected offset %q", r.URL.Query().Get("offset"))
+			w.WriteHeader(400)
+			return
+		}
+		fmt.Fprint(w, fixtureIDs.Replace(dataEnvelope(data)))
+	}))
+	runs, err := c.ListAutomationRuns(t.Context(), nsID, agtID, "job:1")
+	if err != nil || len(runs) != 4 || runs[0].RunID != "" || runs[0].Status != "" || runs[1].Status != "error" || runs[2].Status != "skipped" || runs[2].RunID != "" || runs[3].RunID != "r2" || runs[3].Status != "" {
+		t.Fatalf("runs %+v %v", runs, err)
+	}
+}
+
+func TestAutomationRunRejectsInvalidEvidence(t *testing.T) {
+	const row = `{"ts":1,"jobId":"job:1","action":"finished","runId":"r","status":"ok"}`
+	for _, bad := range []string{
+		strings.Replace(row, `"ts":1,`, "", 1),
+		strings.Replace(row, `"ts":1`, `"ts":null`, 1),
+		strings.Replace(row, `"ts":1`, `"ts":-1`, 1),
+		strings.Replace(row, `"ts":1`, `"ts":1.2`, 1),
+		strings.Replace(row, `"r"`, `""`, 1),
+		strings.Replace(row, `"r"`, `null`, 1),
+		strings.Replace(row, `"ok"`, `"unknown"`, 1),
+		strings.Replace(row, `"ok"`, `null`, 1),
+		strings.Replace(row, `"finished"`, `"starting"`, 1),
+		row + "," + row,
+	} {
+		c := fixtureClient(t, 200, dataEnvelope(`{"entries":[`+bad+`],"nextOffset":null}`))
+		if runs, err := c.ListAutomationRuns(t.Context(), nsID, agtID, "job:1"); !errors.Is(err, ErrProtocol) || runs != nil {
+			t.Errorf("accepted %s", bad)
+		}
 	}
 }
