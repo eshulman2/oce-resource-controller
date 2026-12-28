@@ -199,17 +199,23 @@ func (d agentInputs) matchesRevision(rev *oce.Revision) (bool, error) {
 			}
 		}
 	}
+	// Consume each ID once, including sources selected both directly and by
+	// a plugin. A second occurrence cannot satisfy either group again.
+	environmentDrift := false
 	for _, binding := range rev.CredentialSources {
-		if expected, ok := direct[binding.SourceID]; ok {
-			if expected != binding.Environment {
-				return false, nil
-			}
-			delete(direct, binding.SourceID)
-			continue
+		id := binding.SourceID
+		expected, isDirect := direct[id]
+		if !isDirect && (!derived[id] || binding.Environment != "") {
+			return false, problem("Unsupported", "The active revision has a duplicate or unexplained credential binding. Check repository and driver-managed sources.")
 		}
-		if !derived[binding.SourceID] || binding.Environment != "" {
-			return false, problem("Unsupported", "The active revision has a credential binding outside the draft and declared hosted plugins. Check repository and driver-managed sources.")
+		if isDirect && expected != binding.Environment {
+			environmentDrift = true
 		}
+		delete(direct, id)
+		delete(derived, id)
 	}
-	return len(direct) == 0, nil
+	if len(derived) > 0 {
+		return false, problem("Unsupported", "The active revision lacks a credential source required by an enabled plugin. Check its server bindings in OCE.")
+	}
+	return len(direct) == 0 && !environmentDrift, nil
 }

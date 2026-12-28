@@ -195,7 +195,7 @@ func TestAgentCredentialBindingAndPluginPolicy(t *testing.T) {
 	c := source()
 	a := agent()
 	a.Spec.HarnessCredentialSourceRef = &api.LocalReference{Name: c.Name}
-	a.Spec.CredentialSources = []api.AgentCredentialSource{{SourceRef: api.LocalReference{Name: c.Name}, Environment: "TOKEN"}}
+	a.Spec.CredentialSources = []api.AgentCredentialSource{{SourceRef: api.LocalReference{Name: c.Name}}}
 	a.Spec.Plugins = []api.AgentPlugin{{CatalogID: "occ-import:" + strings.Repeat("a", 64), Enabled: true, Policy: &runtime.RawExtension{Raw: []byte(`{"driverPolicy":{"servers":{"repo":{"tools":["read"]}}},"tools":{"read":{"enabled":true}}}`)}}}
 	f := setup(t, c, a)
 	f.bootstrap()

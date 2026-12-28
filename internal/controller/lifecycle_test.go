@@ -228,10 +228,21 @@ func TestPluginDerivedCredentialsDoNotRestartAgent(t *testing.T) {
 		f.run(a)
 		readyReason(t, a.Status, "Ready")
 	}
-	rev.CredentialSources[0].SourceID = "cs_21234567-0123-4123-8123-0123456789ab"
-	f.observeRunning(remote, rev)
-	f.run(a)
-	readyReason(t, a.Status, "Unsupported")
+	for _, tc := range []struct {
+		name    string
+		sources []oce.CredentialBinding
+	}{
+		{"missing plugin source", []oce.CredentialBinding{{SourceID: sourceID}}},
+		{"duplicate plugin source", []oce.CredentialBinding{{SourceID: sourceID}, {SourceID: pluginSource}, {SourceID: pluginSource}}},
+		{"unexplained source", []oce.CredentialBinding{{SourceID: sourceID}, {SourceID: "cs_21234567-0123-4123-8123-0123456789ab"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rev.CredentialSources = tc.sources
+			f.observeRunning(remote, rev)
+			f.run(a)
+			readyReason(t, a.Status, "Unsupported")
+		})
+	}
 }
 
 func TestMissingWorkspaceFileIsCreatedAndVerified(t *testing.T) {
@@ -300,13 +311,25 @@ func TestOrdinaryDeploySupersededAndStopped(t *testing.T) {
 
 func TestRevisionDirectEnvironmentDrift(t *testing.T) {
 	a := agent()
-	a.Spec.CredentialSources = []api.AgentCredentialSource{{SourceRef: api.LocalReference{Name: "source"}, Environment: "DECLARED"}}
-	f := setupAgent(t, a)
+	const directID = "cs_21234567-0123-4123-8123-0123456789ab"
+	direct := source()
+	direct.ObjectMeta = metadata("direct-source")
+	direct.Spec.AdoptID = directID
+	direct.Spec.Name = "direct"
+	a.Spec.CredentialSources = []api.AgentCredentialSource{{SourceRef: api.LocalReference{Name: direct.Name}, Environment: "DECLARED"}}
+	f := setupAgent(t, a, direct)
+	metadata := remoteSource()
+	metadata["id"] = directID
+	metadata["name"] = direct.Spec.Name
+	metadata["connectionTemplateId"] = "ctp_" + uuid
+	f.expect("GET "+root+"/credential-sources/"+directID, 200, metadata)
+	f.run(direct)
+	readyReason(t, direct.Status, "Ready")
 	f.createAgent(a)
 	remote := remoteAgent()
-	remote.CredentialSources[0].Environment = "DECLARED"
+	remote.CredentialSources = []oce.CredentialBinding{{SourceID: directID, Environment: "DECLARED"}, {SourceID: sourceID}}
 	rev := revision()
-	rev.CredentialSources[0].Environment = "STALE"
+	rev.CredentialSources = []oce.CredentialBinding{{SourceID: directID, Environment: "STALE"}, {SourceID: sourceID}}
 	f.observeRunning(remote, rev)
 	f.expect("POST "+agentPath+"/stop?expectedActiveRevisionId="+revID, 202, remote)
 	f.run(a)
