@@ -1,0 +1,7 @@
+bin/
+.superpowers/
+.env
+*.key
+*.pem
+credentials/
+config.local.*
