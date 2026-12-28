@@ -1,0 +1,14 @@
+apiVersion: oce.openclaw.dev/v1alpha1
+kind: OceCredentialSource
+metadata:
+  name: example-model-login
+spec:
+  suspend: true
+  connectionRef:
+    name: example-connection
+  namespaceRef:
+    name: example-team
+  # Replace both the name and ID with an existing, compatible OCE harness login.
+  # Adoption grants deletion ownership. The existing template link stays external.
+  name: example-model-login
+  adoptID: cs_12345678-1234-4abc-8def-123456789abc

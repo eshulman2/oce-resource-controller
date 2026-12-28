@@ -3,7 +3,7 @@
 Approved in conversation on 2026-12-28. The user explicitly requested implementation and a new GitHub repository.
 
 ## Purpose
-Run a Go controller-runtime/Kubebuilder operator on Kind, accessing an existing OCE installation only over its HTTPS API. Never depend on the remote Kubernetes API or OpenShift Routes. Start against the OCE server revision recorded as `fec0f783`; confirm API contracts from that source before implementing mutation adapters. The user's ADLC-4 connection is development evidence, not repository content.
+Run a Go controller-runtime/Kubebuilder operator on Kind, accessing an existing OCE installation only over its HTTPS API. Never depend on the remote Kubernetes API or OpenShift Routes. Start against the OCE server revision recorded as `fec0f783`; confirm API contracts from that source before implementing mutation adapters. The configured development connection is local evidence, not repository content.
 
 ## Approved decisions
 1. Manage agents and plugin usage, plugin publication/import, OCE namespaces, connection templates and credential-source definitions where the target API supports them.

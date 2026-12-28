@@ -1,0 +1,16 @@
+apiVersion: oce.openclaw.dev/v1alpha1
+kind: OceConnectionTemplate
+metadata:
+  name: example-service
+spec:
+  suspend: true
+  connectionRef:
+    name: example-connection
+  namespaceRef:
+    name: example-team
+  displayName: example-service
+  destinations:
+    - host: service.example.invalid
+      port: 443
+      path: /
+      method: GET

@@ -1,0 +1,11 @@
+apiVersion: oce.openclaw.dev/v1alpha1
+kind: OCEConnection
+metadata:
+  name: example-connection
+spec:
+  suspend: true
+  url: https://oce.example.invalid
+  apiKeySecretRef:
+    name: oce-api-key
+    key: api-key
+  # For private PKI, add caSecretRef: {name: oce-ca, key: ca.crt}

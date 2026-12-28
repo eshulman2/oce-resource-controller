@@ -1,0 +1,10 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- bases/oce.openclaw.dev_oceconnections.yaml
+- bases/oce.openclaw.dev_ocenamespaces.yaml
+- bases/oce.openclaw.dev_oceconnectiontemplates.yaml
+- bases/oce.openclaw.dev_ocecredentialsources.yaml
+- bases/oce.openclaw.dev_ocepluginreleases.yaml
+- bases/oce.openclaw.dev_oceagents.yaml
+# +kubebuilder:scaffold:crdkustomizeresource
