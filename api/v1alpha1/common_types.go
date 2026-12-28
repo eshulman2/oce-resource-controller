@@ -65,6 +65,12 @@ type ResourceStatus struct {
 	// Secret metadata identifies which version supplied write-only credential material.
 	ObservedSecretUID             types.UID `json:"observedSecretUID,omitempty"`
 	ObservedSecretResourceVersion string    `json:"observedSecretResourceVersion,omitempty"`
+	// CeilingVersion is the observed installation ceiling version.
+	CeilingVersion int32                `json:"ceilingVersion,omitempty"`
+	NetworkPolicy  *NetworkPolicyStatus `json:"networkPolicy,omitempty"`
+	// +listType=map
+	// +listMapKey=name
+	Automations []AutomationStatus `json:"automations,omitempty"`
 	// +listType=map
 	// +listMapKey=type
 	Conditions []metav1.Condition `json:"conditions,omitempty"`

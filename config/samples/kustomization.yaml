@@ -3,6 +3,8 @@ kind: Kustomization
 namespace: oce-system
 resources:
   - connection.yaml
+  - ceiling_connection.yaml
+  - ceiling.yaml
   - namespace.yaml
   - template.yaml
   - source.yaml

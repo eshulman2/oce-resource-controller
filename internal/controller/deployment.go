@@ -133,7 +133,7 @@ func (s *session) running(a *oce.Agent, want agentInputs, stop bool) error {
 	if rev.ConfigurationID != st.ConfigurationID || rev.ConfigurationGeneration != st.ConfigurationGeneration || !matches {
 		return s.stop(a.ActiveRevisionID)
 	}
-	return s.workspace(want.files)
+	return nil
 }
 
 func (s *session) stop(active string) error {

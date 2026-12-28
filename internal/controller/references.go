@@ -26,6 +26,7 @@ type registration struct {
 
 var kinds = []registration{
 	{&api.OCEConnection{}, &api.OCEConnectionList{}, []client.Object{&core.Secret{}}},
+	{&api.OceNetworkPolicyCeiling{}, &api.OceNetworkPolicyCeilingList{}, []client.Object{&api.OCEConnection{}}},
 	{&api.OceNamespace{}, &api.OceNamespaceList{}, []client.Object{&api.OCEConnection{}}},
 	{&api.OceConnectionTemplate{}, &api.OceConnectionTemplateList{}, []client.Object{&api.OCEConnection{}, &api.OceNamespace{}}},
 	{&api.OceCredentialSource{}, &api.OceCredentialSourceList{}, []client.Object{&api.OCEConnection{}, &api.OceNamespace{}, &api.OceConnectionTemplate{}, &core.Secret{}}},
@@ -33,7 +34,7 @@ var kinds = []registration{
 	{&api.OceAgent{}, &api.OceAgentList{}, []client.Object{&api.OCEConnection{}, &api.OceNamespace{}, &api.OceCredentialSource{}, &api.OcePluginRelease{}, &core.ConfigMap{}}},
 }
 
-// SetupControllers registers the six namespaced controllers. Primary status
+// SetupControllers registers the namespaced controllers. Primary status
 // updates do not shorten the fixed poll, but do notify dependent declarations.
 func SetupControllers(mgr ctrl.Manager, namespace string, poll time.Duration) error {
 	if _, err := ManagerOptions(namespace, poll); err != nil {
@@ -110,7 +111,10 @@ func (s *session) checkOwnership() error {
 				continue
 			}
 			status, _, _ := fields(other)
-			if status.RemoteID != s.id() || status.EndpointHash != s.status.EndpointHash {
+			// The installation UUID identifies the singleton even through
+			// different origins pointing at the same installation.
+			_, ceiling := s.obj.(*api.OceNetworkPolicyCeiling)
+			if status.RemoteID != s.id() || (!ceiling && status.EndpointHash != s.status.EndpointHash) {
 				continue
 			}
 			if s.namespaceRef == "" || status.RemoteNamespaceID == s.status.RemoteNamespaceID {

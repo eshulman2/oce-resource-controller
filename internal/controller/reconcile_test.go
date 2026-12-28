@@ -115,7 +115,7 @@ func setup(t *testing.T, objects ...client.Object) *fixture {
 	f.ns = &api.OceNamespace{ObjectMeta: metadata("ns"), Spec: api.OceNamespaceSpec{ManagedSpec: managed(), Name: "project"}}
 	f.ns.Spec.AdoptID = nsID
 	objects = append(objects, f.conn, key, f.ns)
-	f.Client = fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&api.OCEConnection{}, &api.OceNamespace{}, &api.OceCredentialSource{}, &api.OceAgent{}, &api.OceConnectionTemplate{}, &api.OcePluginRelease{}).WithObjects(objects...).Build()
+	f.Client = fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&api.OCEConnection{}, &api.OceNamespace{}, &api.OceCredentialSource{}, &api.OceAgent{}, &api.OceConnectionTemplate{}, &api.OcePluginRelease{}, &api.OceNetworkPolicyCeiling{}).WithObjects(objects...).Build()
 	return f
 }
 func (f *fixture) expect(route string, status int, data any, check ...func(map[string]any)) {

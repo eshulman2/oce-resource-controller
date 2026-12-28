@@ -1,6 +1,6 @@
 # OCE API compatibility
 
-The controller uses one API profile, taken from the installed CLI's source revision `05d11db76c6584d3ea3a91fdd23f23c7e1b15b14`. The profile describes requests the client can issue. The target installation reported server revision `fec0f783`. Its exact source was unavailable, and write compatibility with that server remains unverified. The client does not infer server revision from the CLI revision or a successful list request.
+The core profile comes from OCE CLI source revision `05d11db76c6584d3ea3a91fdd23f23c7e1b15b14`. The network and automation extensions have separate requirements below. The target installation reported server revision `fec0f783`. Its exact source was unavailable, and write compatibility with that server remains unverified.
 
 | Resource | Operations in this profile | Conditions callers must handle |
 | --- | --- | --- |
@@ -15,9 +15,29 @@ The controller uses one API profile, taken from the installed CLI's source revis
 
 The client can list visible agents, sources, usable templates, presets and service accounts. OCE filters several lists by authorization. An empty list cannot establish that deletion would have no dependents. There is no general configuration inventory or complete reverse dependency query. Callers must verify ownership, visibility and deletion safety before issuing DELETE. HTTP 403 means access was denied. A 404 may also hide a resource outside the caller's scope.
 
+## Network policy
+
+The networking contracts were audited at OCE `392ee3a749` and matched in the relevant files at `826c587`. The original core baseline lacks the installation ceiling administration endpoints. It also has older policy-view and preview shapes. Use a server supporting the audited network profile to manage these fields.
+
+| Endpoint | Operations | Required OCE permissions |
+| --- | --- | --- |
+| `/installation/sandbox-network-policy-ceiling` | GET the singleton, POST `/validate` and PUT the complete rule list with `expectedVersion`. | Installation-scoped key with Installation `administer`. |
+| `/namespaces/{namespaceId}/agents/{agentId}/sandbox-policy/networking` | GET the policy view, POST `/validate`, PUT additions, POST `/apply` for a particular saved version and revision. | Read requires Agent `read` and SandboxPolicy `read`. Preview and save require Agent `manage_policy` and SandboxPolicy `update`. Apply additionally requires SandboxPolicy `read`. All checks are on the target resources. |
+| Agent networking `/editing` | PATCH the editing gate when `editingEnabled` explicitly requests a change. | Both Installation `administer` and exact-Agent `administer`. Upstream marks this endpoint temporary and subject to change. |
+
+Each grant includes a rule ID, binary selector, hostname and inclusive port ranges. Both preview endpoints can reject a draft with HTTP 200 and `success: false`. The controller checks preview contents, sends the expected version on writes and rereads before reporting convergence. The controller uses OCE's reported driver capabilities and action availability. It makes no changes to driver contracts or IAM grants.
+
+## Native agent automations
+
+OCE `826c587` admits only human sessions to its six native job routes. The controller needs a deployment containing [OCE PR #9094](https://github.com/openclaw/openclaw-enterprise/pull/9094), which admits eligible non-Agent ServicePrincipal API keys. On that server, every route requires both `administer` and `operate` on the exact agent for a service key. Namespace keys remain confined to their own namespace. Human sessions retain their existing `operate`, Origin and CSRF checks.
+
+The collection is `/namespaces/{namespaceId}/agents/{agentId}/automations`. The client lists and creates jobs there, reads, updates and deletes by opaque job ID, and reads paginated run history at `/{jobId}/runs` under the collection. Updates carry `expectedConfigRevision` in the body and deletes carry it in the query. These operations need a running agent. The controller uses only the OCE HTTPS API with `x-api-key`. It has no browser session, direct Gateway credentials, pod exec or Kubernetes CronJob integration.
+
+Native jobs belong to the agent's Gateway and are shared with other authorized operators. Enabled jobs run under the Gateway's machine identity and native execution policy. Revoking a service key blocks further management through that key. Previously saved schedules can still run.
+
 ## Connection behavior
 
-The client accepts an HTTPS origin and sends the API key only to that origin. TLS uses system trust roots and optionally adds a PEM CA bundle. The default timeout is 30 seconds per request. Redirects fail locally, including same-host redirects. Successful JSON responses are limited to 4 MiB. Errors expose an HTTP status, category and recognized domain codes. Server-provided error text and request credentials stay out of error messages.
+The client accepts an HTTPS origin and sends the API key only to that origin. TLS uses system trust roots and optionally adds a PEM CA bundle. The default timeout is 30 seconds per request. Redirects fail locally, including same-host redirects. Successful policy and ceiling reads, previews, saves and live apply responses are bounded at 64 MiB to accommodate full grant lists. Other successful responses, including the editing PATCH, are bounded at 4 MiB. Errors expose an HTTP status, category and recognized domain codes. Server-provided error text and request credentials stay out of error messages.
 
 Unit tests use local HTTPS fixtures. They check authentication, redirects, TLS, timeout and cancellation, error handling, envelope bounds and method/path/payload contracts. No live mutation was used to establish this profile.
 

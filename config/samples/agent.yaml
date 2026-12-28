@@ -24,3 +24,22 @@ spec:
       configMapKeyRef:
         name: example-workspace
         key: instructions
+  networkPolicy:
+    # Have an OCE administrator enable editing before changing additions.
+    # To manage the gate here with both administrative permissions, set editingEnabled: true.
+    additions:
+      - id: fetch-approved
+        binary: /usr/bin/curl
+        host: approved.example.invalid
+        ports:
+          - from: 443
+            to: 443
+  # Requires a running agent and a server supporting service-key automation access.
+  automations:
+    - name: daily-summary
+      enabled: false
+      schedule:
+        kind: cron
+        expr: "0 9 * * *"
+        tz: UTC
+      prompt: "Summarize the agent's workspace instructions."

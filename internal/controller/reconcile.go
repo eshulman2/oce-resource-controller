@@ -40,11 +40,14 @@ type session struct {
 	managed       *api.ManagedSpec
 	namespaceRef  string
 	conn          *api.OCEConnection
+	access        *core.Secret
 	remote        *oce.Client
 	deleting      bool
 	checkpointed  bool
 	checkpointErr error
 	pollAfter     time.Duration
+	policyProof   string
+	policyStopped bool
 }
 
 type issue struct{ reason, message string }
@@ -66,6 +69,8 @@ func fields(o client.Object) (*api.ResourceStatus, *api.ManagedSpec, string) {
 	switch v := o.(type) {
 	case *api.OCEConnection:
 		return &v.Status, nil, ""
+	case *api.OceNetworkPolicyCeiling:
+		return &v.Status, &v.Spec.ManagedSpec, ""
 	case *api.OceNamespace:
 		return &v.Status, &v.Spec.ManagedSpec, ""
 	case *api.OceConnectionTemplate:
@@ -123,6 +128,7 @@ func (r *reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 }
 
 func (s *session) condition(err error) {
+	s.networkCondition()
 	condition := metav1.Condition{Type: "Ready", Status: metav1.ConditionTrue, Reason: "Ready", Message: "The declared state matches the remote observation.", ObservedGeneration: s.obj.GetGeneration()}
 	if s.managed == nil {
 		condition.Message = "Authenticated namespace listing succeeded. Server revision is unverified."
@@ -166,6 +172,9 @@ func (s *session) get(name string, o client.Object) error {
 }
 
 func (s *session) sync() error {
+	if _, ceiling := s.obj.(*api.OceNetworkPolicyCeiling); ceiling && s.deleting {
+		return problem("DeletionBlocked", "The installation ceiling cannot be deleted. Removing this declaration would leave it unmanaged.")
+	}
 	if s.deleting && s.managed != nil && s.status.RemoteID == "" && !s.status.ConfigurationOwned && s.status.PendingOperation == "" {
 		// A never-bound declaration has no remote cleanup to perform.
 		return s.checkDependents()
@@ -248,6 +257,8 @@ func (s *session) sync() error {
 	case *api.OCEConnection:
 		_, err := s.remote.ListNamespaces(s.ctx)
 		return err
+	case *api.OceNetworkPolicyCeiling:
+		return s.syncCeiling(o.Spec)
 	case *api.OceNamespace:
 		return s.syncNamespace(o.Spec)
 	case *api.OceConnectionTemplate:
@@ -273,12 +284,11 @@ func (s *session) connect() error {
 	if err != nil {
 		return err
 	}
+	s.access = secret
 	if s.deleting {
-		st := s.status
-		if st.DeletionSecretUID != "" && (st.DeletionSecretUID != secret.UID || st.DeletionSecretResourceVersion != secret.ResourceVersion || st.DeletionSecretKey != spec.APIKeySecretRef.Key) {
-			return problem("DeletionBlocked", "The API key Secret changed during deletion. Verify access and deletion status before resetting the deletion credential metadata.")
+		if err := s.pinDeletionKey(); err != nil {
+			return err
 		}
-		st.DeletionSecretUID, st.DeletionSecretResourceVersion, st.DeletionSecretKey = secret.UID, secret.ResourceVersion, spec.APIKeySecretRef.Key
 	}
 	opts := oce.Options{URL: spec.URL, APIKey: string(key)}
 	if spec.CASecretRef != nil {
@@ -294,24 +304,41 @@ func (s *session) connect() error {
 	return nil
 }
 
+// A changed API key may turn a formerly readable resource into a 404.
+func (s *session) pinDeletionKey() error {
+	st, key, selector := s.status, s.access, s.conn.Spec.APIKeySecretRef.Key
+	if st.DeletionSecretUID != "" && (st.DeletionSecretUID != key.UID || st.DeletionSecretResourceVersion != key.ResourceVersion || st.DeletionSecretKey != selector) {
+		return problem("DeletionBlocked", "The API key Secret changed during deletion. Verify access and deletion status before resetting the deletion credential metadata.")
+	}
+	st.DeletionSecretUID, st.DeletionSecretResourceVersion, st.DeletionSecretKey = key.UID, key.ResourceVersion, selector
+	return nil
+}
+
 // Checkpoint before POST. A crash, transport error or malformed success leaves
 // durable intent, so a later reconcile cannot blindly repeat the operation.
 func (s *session) begin(op string) error {
-	s.checkpointed = true
 	s.status.PendingOperation = op
+	return s.checkpoint()
+}
+func (s *session) checkpoint() error {
+	s.checkpointed = true
 	s.condition(observing)
 	s.checkpointErr = s.Status().Update(s.ctx, s.obj)
 	return s.checkpointErr
 }
 func (s *session) admitted(err error) error {
-	if err != nil {
-		var httpErr *oce.HTTPError
-		if !errors.As(err, &httpErr) || httpErr.Status < 400 || httpErr.Status >= 500 || httpErr.Status == 408 {
-			return unknown
-		}
+	if uncertainAdmission(err) {
+		return unknown
 	}
 	s.status.PendingOperation = ""
 	return err
+}
+func uncertainAdmission(err error) bool {
+	if err == nil || err == oce.ErrInvalid {
+		return false
+	}
+	var e *oce.HTTPError
+	return !errors.As(err, &e) || e.Code == "UNKNOWN_OUTCOME" || e.Status < 400 || e.Status >= 500 || e.Status == 408
 }
 func (s *session) id() string {
 	if s.status.RemoteID != "" {

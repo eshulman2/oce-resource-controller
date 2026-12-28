@@ -1,0 +1,10 @@
+apiVersion: oce.openclaw.dev/v1alpha1
+kind: OCEConnection
+metadata:
+  name: example-ceiling-admin
+spec:
+  suspend: true
+  url: https://oce.example.invalid
+  apiKeySecretRef:
+    name: oce-ceiling-api-key
+    key: api-key

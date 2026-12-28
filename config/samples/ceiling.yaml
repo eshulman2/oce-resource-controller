@@ -1,0 +1,17 @@
+apiVersion: oce.openclaw.dev/v1alpha1
+kind: OceNetworkPolicyCeiling
+metadata:
+  name: example-installation
+spec:
+  suspend: true
+  connectionRef:
+    name: example-ceiling-admin
+  # Substitute the existing installation ID and review the complete rule list.
+  adoptID: ins_12345678-1234-4abc-8def-123456789abc
+  rules:
+    - id: approved-https
+      binary: /usr/bin/curl
+      host: approved.example.invalid
+      ports:
+        - from: 443
+          to: 443

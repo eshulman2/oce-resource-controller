@@ -121,7 +121,7 @@ func responseError(status int, body io.Reader) error {
 	_ = json.NewDecoder(io.LimitReader(body, 8192)).Decode(&envelope)
 	e := &HTTPError{Status: status, kind: kind}
 	switch envelope.Error.Code {
-	case "NAMESPACE_NOT_EMPTY", "SAVED_CONFIGURATION_UNREADABLE":
+	case "NAMESPACE_NOT_EMPTY", "SAVED_CONFIGURATION_UNREADABLE", "UNKNOWN_OUTCOME":
 		e.Code = envelope.Error.Code
 	}
 	return e
@@ -144,13 +144,23 @@ func transportError(ctx context.Context, err error) error {
 
 // request reads one bounded envelope. Only receipt recovery can accept explicit null.
 func (c *Client) request(ctx context.Context, method string, segments []string, query url.Values, body any, status int, out any, allowNull bool) (responseMeta, error) {
+	return c.requestBounded(ctx, method, segments, query, body, status, out, allowNull, maxResponse)
+}
+
+func (c *Client) requestBounded(ctx context.Context, method string, segments []string, query url.Values, body any, status int, out any, allowNull bool, limit int64) (responseMeta, error) {
 	var meta responseMeta
 	for _, s := range segments {
 		if !safeSegment.MatchString(s) {
 			return meta, fmt.Errorf("%w: invalid path segment", ErrInvalid)
 		}
 	}
-	target := c.origin + "/" + strings.Join(segments, "/")
+	return c.requestPath(ctx, method, strings.Join(segments, "/"), query, body, status, out, allowNull, limit)
+}
+
+// requestPath expects a validated, already escaped relative path.
+func (c *Client) requestPath(ctx context.Context, method, path string, query url.Values, body any, status int, out any, allowNull bool, limit int64) (responseMeta, error) {
+	var meta responseMeta
+	target := c.origin + "/" + path
 	if len(query) > 0 {
 		target += "?" + query.Encode()
 	}
@@ -182,11 +192,11 @@ func (c *Client) request(ctx context.Context, method string, segments []string, 
 	if status == http.StatusNoContent {
 		return meta, nil
 	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
+	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
 		return meta, transportError(ctx, err)
 	}
-	if len(b) > maxResponse {
+	if int64(len(b)) > limit {
 		return meta, fmt.Errorf("%w: response too large", ErrProtocol)
 	}
 	var envelope struct {

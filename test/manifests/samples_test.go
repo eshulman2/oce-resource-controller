@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"os/exec"
+	"slices"
 	"testing"
 
 	apiext "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions"
@@ -147,5 +148,52 @@ func TestSampleCredentialProjections(t *testing.T) {
 	}
 	if !direct {
 		t.Fatal("sample has no direct template-backed binding")
+	}
+}
+
+func TestSamplePolicyAndAutomations(t *testing.T) {
+	var agent api.OceAgent
+	var ceiling api.OceNetworkPolicyCeiling
+	connections := map[string]api.OCEConnectionSpec{}
+	for _, obj := range render(t, "samples") {
+		switch obj.GetKind() {
+		case "OceAgent":
+			if err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj.Object, &agent); err != nil {
+				t.Fatal(err)
+			}
+		case "OceNetworkPolicyCeiling":
+			if err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj.Object, &ceiling); err != nil {
+				t.Fatal(err)
+			}
+		case "OCEConnection":
+			var conn api.OCEConnection
+			if err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj.Object, &conn); err != nil {
+				t.Fatal(err)
+			}
+			connections[conn.Name] = conn.Spec
+		}
+	}
+	if ceiling.Spec.AdoptID == "" || agent.Spec.NetworkPolicy == nil || len(agent.Spec.NetworkPolicy.Additions) == 0 {
+		t.Fatal("examples need an adopted ceiling and a declared agent network addition")
+	}
+	admin, okAdmin := connections[ceiling.Spec.ConnectionRef.Name]
+	agentConn, okAgent := connections[agent.Spec.ConnectionRef.Name]
+	if !okAdmin || !okAgent || admin.URL != agentConn.URL || admin.APIKeySecretRef == agentConn.APIKeySecretRef {
+		t.Fatal("ceiling and agent must use distinct credentials for the same OCE installation")
+	}
+	for _, grant := range agent.Spec.NetworkPolicy.Additions {
+		if !slices.ContainsFunc(ceiling.Spec.Rules, func(rule api.NetworkGrant) bool {
+			return grant.Host == rule.Host && grant.Binary == rule.Binary && slices.Equal(grant.Ports, rule.Ports)
+		}) {
+			t.Errorf("sample ceiling does not cover agent grant %q", grant.ID)
+		}
+	}
+	if len(agent.Spec.Automations) == 0 {
+		t.Fatal("missing sample automation")
+	}
+	for _, job := range agent.Spec.Automations {
+		if job.Enabled || (job.Schedule.Kind == "cron" && job.Schedule.TZ == "") {
+			t.Errorf("sample job %q must be disabled and cron examples need an explicit time zone", job.Name)
+		}
 	}
 }

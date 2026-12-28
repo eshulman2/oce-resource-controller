@@ -15,7 +15,7 @@ docker build -t oce-resource-controller:dev .
 kind load docker-image oce-resource-controller:dev --name oce-dev
 ```
 
-A cluster administrator creates the dedicated namespace and installs the six custom resource definitions (CRDs). The manager's Role grants no CRD or Namespace permissions.
+A cluster administrator creates the dedicated namespace and installs the seven custom resource definitions (CRDs). Upgrading an existing controller also requires reapplying `config/crd` and the namespaced manager Role in `config/default`. The manager's Role grants no CRD or Namespace permissions.
 
 ```sh
 kc create namespace oce-system
@@ -36,6 +36,8 @@ The manager reads Secrets and ConfigMaps throughout its watched namespace. Use a
 ## Supply local Secrets
 
 Use an API key issued for the intended OCE origin with the permissions required for the chosen resources. Static template administration requires an installation-level grant. In the examples, `oce-api-key` holds the controller's OCE API key, while `example-service-credential` holds different material to send to a managed credential source. Provision them through your secret manager or the commands below.
+
+The optional `example-ceiling-admin` connection references a separate `oce-ceiling-api-key` Secret with data key `api-key`. Supply an installation-scoped service key with Installation `administer` only if managing the ceiling. Configure the same OCE origin and any private CA on both connections. Each connection also needs access to the namespace list used by its readiness probe.
 
 If your local `API_KEY_FILE` contains just the printable API key with no trailing newline, create the first Secret directly.
 
@@ -85,12 +87,16 @@ The [samples](../config/samples) use reserved `.invalid` hosts, contain no crede
 
 ```sh
 kc apply -k config/samples
-kc -n oce-system get oceconnections,ocenamespaces,oceconnectiontemplates,ocecredentialsources,oceagents
+kc -n oce-system get oceconnections,ocenamespaces,oceconnectiontemplates,ocecredentialsources,oceagents,ocenetworkpolicyceilings
 ```
 
 For a real run, work from a private copy or Kustomize overlay. Set the connection origin, the intended OCE namespace, the allowed template destination and the agent's complete non-secret native configuration. The dedicated running agent selects a harness login through `harnessCredentialSourceRef`. Replace the illustrative ID and name on `example-model-login` with a compatible source and verify any template link. Adopting that source grants deletion ownership. Review this with its owner before resuming. Enable only previously published imports available to the remote namespace. Use the exact `occ-import:<digest>` ID with a 64-character lowercase hexadecimal release digest. For server policies, match `driverPolicy.releaseSha256` to that digest.
 
-Set `suspend: false` on the connection first and apply. A Ready connection verifies authentication and namespace-list access. Intentionally resume only the resources you want to manage, in dependency order. For these samples that order is namespace, template, credential sources, then agent. Each resumed declaration can make changes in OCE. Check its observed generation and Ready condition before proceeding.
+Review the optional agent fields before resuming. To leave network additions or jobs unmanaged, omit `networkPolicy` or `automations` respectively. The sample's network rule requires the agent policy permissions and an editing gate opened by an OCE administrator. Its disabled job still needs the pending OCE service-key change and both exact-Agent permissions to be saved. See the [API profile](api-compatibility.md#network-policy).
+
+To manage the installation ceiling, replace the illustrative `ins_…` ID with the verified installation ID. Preserve every delegated rule that should remain in OCE. The sample's single rule would replace the entire existing ceiling. Resume the admin connection, then the reviewed ceiling, and wait for Ready before requesting an agent addition that depends on it. Leave both suspended if the ceiling is managed elsewhere.
+
+Resume the agent's connection, then the namespace, template, credential sources and agent, as needed. A Ready connection verifies authentication and namespace-list access. Each resumed declaration can make changes in OCE. Check its observed generation and Ready condition before proceeding.
 
 ```sh
 kc -n oce-system get oceconnection example-connection -o yaml
