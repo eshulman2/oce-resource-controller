@@ -134,6 +134,9 @@ func (s *session) syncAgent(spec api.OceAgentSpec) error {
 			if len(want.files) > 0 {
 				return problem("Unsupported", "Workspace files can only be verified while an agent is running.")
 			}
+			if spec.Automations != nil && (len(spec.Automations) > 0 || len(st.Automations) > 0) {
+				return problem("AutomationsRequireRunning", "Start the agent to manage native jobs or omit automations to leave them unchanged.")
+			}
 			return nil
 		}
 		if spec.NetworkPolicy != nil {
@@ -147,7 +150,10 @@ func (s *session) syncAgent(spec api.OceAgentSpec) error {
 	if err := s.syncNetwork(spec.NetworkPolicy, a.ActiveRevisionID); err != nil {
 		return err
 	}
-	return s.workspace(want.files)
+	if err := s.workspace(want.files); err != nil {
+		return err
+	}
+	return s.syncAutomations(spec.Automations)
 }
 
 func emptyBindings(raw json.RawMessage) bool {

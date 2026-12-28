@@ -40,6 +40,7 @@ type session struct {
 	managed       *api.ManagedSpec
 	namespaceRef  string
 	conn          *api.OCEConnection
+	access        *core.Secret
 	remote        *oce.Client
 	deleting      bool
 	checkpointed  bool
@@ -283,12 +284,11 @@ func (s *session) connect() error {
 	if err != nil {
 		return err
 	}
+	s.access = secret
 	if s.deleting {
-		st := s.status
-		if st.DeletionSecretUID != "" && (st.DeletionSecretUID != secret.UID || st.DeletionSecretResourceVersion != secret.ResourceVersion || st.DeletionSecretKey != spec.APIKeySecretRef.Key) {
-			return problem("DeletionBlocked", "The API key Secret changed during deletion. Verify access and deletion status before resetting the deletion credential metadata.")
+		if err := s.pinDeletionKey(); err != nil {
+			return err
 		}
-		st.DeletionSecretUID, st.DeletionSecretResourceVersion, st.DeletionSecretKey = secret.UID, secret.ResourceVersion, spec.APIKeySecretRef.Key
 	}
 	opts := oce.Options{URL: spec.URL, APIKey: string(key)}
 	if spec.CASecretRef != nil {
@@ -301,6 +301,16 @@ func (s *session) connect() error {
 	if err != nil {
 		return problem("InvalidConnection", "Check the HTTPS origin, API key and CA bundle.")
 	}
+	return nil
+}
+
+// A changed API key may turn a formerly readable resource into a 404.
+func (s *session) pinDeletionKey() error {
+	st, key, selector := s.status, s.access, s.conn.Spec.APIKeySecretRef.Key
+	if st.DeletionSecretUID != "" && (st.DeletionSecretUID != key.UID || st.DeletionSecretResourceVersion != key.ResourceVersion || st.DeletionSecretKey != selector) {
+		return problem("DeletionBlocked", "The API key Secret changed during deletion. Verify access and deletion status before resetting the deletion credential metadata.")
+	}
+	st.DeletionSecretUID, st.DeletionSecretResourceVersion, st.DeletionSecretKey = key.UID, key.ResourceVersion, selector
 	return nil
 }
 
