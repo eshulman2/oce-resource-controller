@@ -7,7 +7,8 @@ import (
 // OCEConnectionSpec selects an HTTPS API origin and its credentials.
 type OCEConnectionSpec struct {
 	// URL is the HTTPS origin of the remote OCE API.
-	// +kubebuilder:validation:Pattern=`^https://([a-zA-Z0-9][a-zA-Z0-9.-]*|\[[0-9a-fA-F:]+\])(:[0-9]{1,5})?/?$`
+	// +kubebuilder:validation:Pattern=`^https://([a-zA-Z0-9][a-zA-Z0-9.-]*|\[[0-9a-fA-F:.]+\])(:[0-9]{1,5})?/?$`
+	// +kubebuilder:validation:XValidation:rule="isURL(self) && (url(self).getPort() == '' || (int(url(self).getPort()) >= 1 && int(url(self).getPort()) <= 65535))",message="provide a valid HTTPS URL with an optional port from 1 through 65535"
 	URL             string       `json:"url"`
 	APIKeySecretRef KeyReference `json:"apiKeySecretRef"`
 	// CASecretRef selects PEM trust roots for servers with a private CA.

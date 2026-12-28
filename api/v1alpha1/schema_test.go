@@ -33,6 +33,8 @@ func TestAdmission(t *testing.T) {
 		valid              bool
 	}{
 		{"https", "oceconnections", connection + `,"url":"https://api.example.test"`, true},
+		{"port outside range", "oceconnections", connection + `,"url":"https://api.example.test:99999"`, false},
+		{"IPv4-mapped IPv6", "oceconnections", connection + `,"url":"https://[::ffff:192.0.2.1]"`, true},
 		{"http", "oceconnections", connection + `,"url":"http://api.example.test"`, false},
 		{"no secret key", "oceconnections", `"url":"https://api.example.test","apiKeySecretRef":{"name":"key"}`, false},
 		{"zero poll", "oceconnections", connection + `,"url":"https://api.example.test","pollInterval":"0s"`, false},
@@ -43,6 +45,7 @@ func TestAdmission(t *testing.T) {
 		{"no source material or adoption", "ocecredentialsources", scoped + `,"name":"identity"`, false},
 		{"archive", "ocepluginreleases", release + `,"source":{"archiveConfigMapKeyRef":{"name":"package","key":"archive"}}`, true},
 		{"unpinned archive", "ocepluginreleases", scoped + `,"source":{"archiveConfigMapKeyRef":{"name":"package","key":"archive"}}`, false},
+		{"space in git hostname", "ocepluginreleases", release + `,"source":{"git":{"repositoryURL":"https://invalid host/example/repo","commit":"0123456789abcdef0123456789abcdef01234567"}}`, false},
 		{"moving branch", "ocepluginreleases", release + `,"source":{"git":{"repositoryURL":"https://github.com/example/repo","commit":"main"}}`, false},
 		{"no workspace", "oceagents", agent, true},
 		{"inline empty content", "oceagents", agent + `,"workspaceFiles":[` + file + `]`, true},

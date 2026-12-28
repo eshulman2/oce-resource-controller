@@ -6,7 +6,8 @@ import (
 
 // GitPluginSource selects an exact immutable repository commit.
 type GitPluginSource struct {
-	// +kubebuilder:validation:Pattern=`^https://[^/?#@]+/[^?#]+$`
+	// +kubebuilder:validation:Pattern=`^https://([a-zA-Z0-9][a-zA-Z0-9.-]*|\[[0-9a-fA-F:.]+\])(:[0-9]{1,5})?/[^?#]+$`
+	// +kubebuilder:validation:XValidation:rule="isURL(self) && (url(self).getPort() == '' || (int(url(self).getPort()) >= 1 && int(url(self).getPort()) <= 65535))",message="provide a valid HTTPS URL with an optional port from 1 through 65535"
 	RepositoryURL string `json:"repositoryURL"`
 	// +kubebuilder:validation:Pattern=`^[0-9a-f]{40}$`
 	Commit string `json:"commit"`

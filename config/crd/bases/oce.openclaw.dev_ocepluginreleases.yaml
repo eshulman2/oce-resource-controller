@@ -99,8 +99,13 @@ spec:
                         pattern: ^[0-9a-f]{40}$
                         type: string
                       repositoryURL:
-                        pattern: ^https://[^/?#@]+/[^?#]+$
+                        pattern: ^https://([a-zA-Z0-9][a-zA-Z0-9.-]*|\[[0-9a-fA-F:.]+\])(:[0-9]{1,5})?/[^?#]+$
                         type: string
+                        x-kubernetes-validations:
+                        - message: provide a valid HTTPS URL with an optional port
+                            from 1 through 65535
+                          rule: isURL(self) && (url(self).getPort() == '' || (int(url(self).getPort())
+                            >= 1 && int(url(self).getPort()) <= 65535))
                     required:
                     - commit
                     - repositoryURL
