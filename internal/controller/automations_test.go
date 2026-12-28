@@ -274,7 +274,15 @@ func TestAutomationDeleteCannotTrustChangedKey(t *testing.T) {
 	}
 }
 
-func TestAutomationMissingOneTimeDoesNotBlockIndependentWork(t *testing.T) {
+func TestAutomationMissingJobDoesNotBlockIndependentWork(t *testing.T) {
+	t.Run("one-time", func(t *testing.T) {
+		checkIndependentWork(t, api.AutomationSchedule{Kind: "at", At: "2001-01-01T00:00:00Z"}, "OneTimeAutomationMissing")
+	})
+	t.Run("recurring", func(t *testing.T) {
+		checkIndependentWork(t, api.AutomationSchedule{Kind: "every", EveryMs: 60000}, "RemoteNotFound")
+	})
+}
+func checkIndependentWork(t *testing.T, schedule api.AutomationSchedule, reason string) {
 	for _, tc := range []struct {
 		name                 string
 		missingFirst, remove bool
@@ -287,10 +295,10 @@ func TestAutomationMissingOneTimeDoesNotBlockIndependentWork(t *testing.T) {
 			if tc.remove {
 				a.Spec.Automations = []api.Automation{}
 			} else {
-				a.Spec.Automations = append(a.Spec.Automations, api.Automation{Name: "past", Schedule: api.AutomationSchedule{Kind: "at", At: "2001-01-01T00:00:00Z"}, Prompt: "private-past"})
+				a.Spec.Automations = append(a.Spec.Automations, api.Automation{Name: "past", Schedule: schedule, Prompt: "private-past"})
 			}
 			f.save(a)
-			past := api.AutomationStatus{Name: "past", JobID: "old", ScheduleKind: "at", ConfigRevision: "1"}
+			past := api.AutomationStatus{Name: "past", JobID: "old", ScheduleKind: schedule.Kind, ConfigRevision: "1"}
 			recurring := api.AutomationStatus{Name: "review", JobID: "job:1", ScheduleKind: "every", ConfigRevision: "1"}
 			a.Status.Automations = []api.AutomationStatus{recurring, past}
 			if tc.missingFirst {
@@ -334,7 +342,7 @@ func TestAutomationMissingOneTimeDoesNotBlockIndependentWork(t *testing.T) {
 				f.expect("GET "+jobPath, 200, nativeJob("new"))
 			}
 			f.run(a)
-			readyReason(t, a.Status, "OneTimeAutomationMissing")
+			readyReason(t, a.Status, reason)
 			found := false
 			for _, j := range a.Status.Automations {
 				if j == past {
@@ -342,7 +350,7 @@ func TestAutomationMissingOneTimeDoesNotBlockIndependentWork(t *testing.T) {
 				}
 			}
 			if !found {
-				t.Fatal("lost the missing one-time job binding")
+				t.Fatal("lost the missing job binding")
 			}
 		})
 	}
@@ -382,4 +390,74 @@ func TestAutomationAccessDenialBlocksFurtherJobOperations(t *testing.T) {
 	f.expect("GET "+jobsPath+"/old", 403, nil)
 	f.run(a)
 	readyReason(t, a.Status, "AccessDenied")
+}
+
+func TestAutomationNotFoundOutsideExactReadStopsProcessing(t *testing.T) {
+	for _, operation := range []string{"delete", "patch", "inventory", "history"} {
+		t.Run(operation, func(t *testing.T) {
+			f, a := automationAgent(t)
+			job := nativeJob("current")
+			job["enabled"] = true
+			switch operation {
+			case "delete":
+				a.Spec.Automations = []api.Automation{}
+			case "inventory":
+				job["name"] = "renamed"
+			case "history":
+				a.Spec.Automations[0].Enabled = true
+				a.Spec.Automations[0].Schedule = api.AutomationSchedule{Kind: "at", At: "2099-01-02T03:04:05Z"}
+			}
+			f.save(a)
+			a.Status.Automations = []api.AutomationStatus{
+				{Name: "review", JobID: "job:1", ScheduleKind: "every", ConfigRevision: "1"},
+				{Name: "other", JobID: "second", ScheduleKind: "every", ConfigRevision: "1"},
+			}
+			if err := f.Status().Update(t.Context(), a); err != nil {
+				t.Fatal(err)
+			}
+			f.runningRevision(revID)
+			f.expect("GET "+jobPath, 200, job)
+			switch operation {
+			case "delete":
+				f.expect("DELETE "+jobPath+"?expectedConfigRevision=current", 404, nil)
+			case "patch":
+				f.expect("PATCH "+jobPath, 404, nil)
+			case "inventory":
+				f.expect(listJobs, 404, nil)
+			case "history":
+				f.expect("GET "+jobPath+"/runs?limit=25&offset=0", 404, nil)
+			}
+			f.run(a)
+			readyReason(t, a.Status, "RemoteNotFound")
+			if len(a.Status.Automations) != 2 || a.Status.Automations[0].JobID != "job:1" || a.Status.Automations[0].PendingOperation != "" {
+				t.Fatal("unexpected ownership change on operation failure")
+			}
+		})
+	}
+}
+
+func TestAutomationMissingDuringUncertainWriteStillBlocks(t *testing.T) {
+	for _, op := range []string{"Update", "Delete"} {
+		t.Run(op, func(t *testing.T) {
+			f, a := automationAgent(t)
+			if op == "Delete" {
+				a.Spec.Automations = []api.Automation{}
+				f.save(a)
+			}
+			a.Status.Automations = []api.AutomationStatus{
+				{Name: "review", JobID: "job:1", ScheduleKind: "every", ConfigRevision: "1", PendingOperation: op},
+				{Name: "other", JobID: "second", ScheduleKind: "every", ConfigRevision: "1"},
+			}
+			if err := f.Status().Update(t.Context(), a); err != nil {
+				t.Fatal(err)
+			}
+			f.runningRevision(revID)
+			f.expect("GET "+jobPath, 404, nil)
+			f.run(a)
+			readyReason(t, a.Status, "AdmissionUnknown")
+			if len(a.Status.Automations) != 2 || a.Status.Automations[0].PendingOperation != op {
+				t.Fatal("lost pending job on ambiguous outcome")
+			}
+		})
+	}
 }

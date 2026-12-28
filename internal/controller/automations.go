@@ -13,10 +13,11 @@ import (
 )
 
 var (
-	duplicateJob   = problem("OwnershipConflict", "Use a distinct native job ID for each automation.")
-	unsupportedJob = problem("Unsupported", "Manage only isolated agent turns with no delivery and a supported native schedule.")
-	finishedJob    = problem("OneTimeAutomationFinished", "This one-time job has run or its time has elapsed. Review its history before scheduling another job.")
-	missingJob     = problem("OneTimeAutomationMissing", "The one-time job may already have run. Verify its history before removing the ownership record.")
+	duplicateJob        = problem("OwnershipConflict", "Use a distinct native job ID for each automation.")
+	unsupportedJob      = problem("Unsupported", "Manage only isolated agent turns with no delivery and a supported native schedule.")
+	finishedJob         = problem("OneTimeAutomationFinished", "This one-time job has run or its time has elapsed. Review its history before scheduling another job.")
+	missingRecurringJob = problem("RemoteNotFound", "Verify the bound native job ID and API key scope before recovery.")
+	missingJob          = problem("OneTimeAutomationMissing", "The one-time job may already have run. Verify its history before removing the ownership record.")
 )
 
 func definition(in api.Automation) oce.AutomationDefinition {
@@ -83,7 +84,7 @@ func (s *session) syncAutomations(desired []api.Automation) error {
 			return s.removeJob(i, restored)
 		}
 	}
-	// Keep a terminal job's claim and report it once independent removals
+	// Keep a blocked job's claim and report it once independent removals
 	// and pauses have drained. Never start, adopt or re-arm jobs around it.
 	var blocked error
 	for i, j := range st.Automations {
@@ -99,7 +100,7 @@ func (s *session) syncAutomations(desired []api.Automation) error {
 		default:
 			err = s.syncJob(i, definition(d))
 		}
-		if err == missingJob || err == finishedJob || err == unsupportedJob {
+		if err == missingJob || err == missingRecurringJob || err == finishedJob || err == unsupportedJob {
 			if blocked == nil {
 				blocked = err
 			}
@@ -190,12 +191,24 @@ func (s *session) createJob(d oce.AutomationDefinition) error {
 	return observing
 }
 
+// Only a 404 from an exact owned-job read can be deferred. Errors from
+// writes, inventory and history must still stop the whole reconciliation.
+func missingOwnedJob(j *api.AutomationStatus, desiredKind string) error {
+	if j.PendingOperation != "" {
+		return unknown
+	}
+	if j.ScheduleKind == "at" || desiredKind == "at" {
+		return missingJob
+	}
+	return missingRecurringJob
+}
+
 func (s *session) syncJob(i int, d oce.AutomationDefinition) error {
 	st := s.status
 	j := &st.Automations[i]
 	job, err := s.remote.GetAutomation(s.ctx, st.RemoteNamespaceID, st.RemoteID, j.JobID)
-	if errors.Is(err, oce.ErrNotFound) && (d.Schedule.Kind == "at" || j.ScheduleKind == "at") {
-		return missingJob
+	if errors.Is(err, oce.ErrNotFound) {
+		return missingOwnedJob(j, d.Schedule.Kind)
 	}
 	if err != nil {
 		return err
@@ -275,8 +288,7 @@ func (s *session) removeJob(i int, restored bool) error {
 	job, err := s.remote.GetAutomation(s.ctx, st.RemoteNamespaceID, st.RemoteID, j.JobID)
 	if errors.Is(err, oce.ErrNotFound) {
 		// A hidden job, or a timed-out DELETE with no receipt, is not proof of absence.
-		switch j.PendingOperation {
-		case "AwaitDelete":
+		if j.PendingOperation == "AwaitDelete" {
 			s.clearDeletionKey()
 			if restored && j.ScheduleKind == "at" {
 				// Deletion is confirmed. Retain the identity to prevent
@@ -286,12 +298,8 @@ func (s *session) removeJob(i int, restored bool) error {
 			}
 			st.Automations = slices.Delete(st.Automations, i, i+1)
 			return observing
-		case "Delete":
-			return unknown
 		}
-		if j.ScheduleKind == "at" {
-			return missingJob
-		}
+		return missingOwnedJob(j, "")
 	}
 	if err != nil {
 		return err
