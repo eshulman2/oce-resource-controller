@@ -128,7 +128,8 @@ func responseError(status int, body io.Reader) error {
 }
 
 type responseMeta struct {
-	NextCursor string `json:"nextCursor"`
+	RequestID  string          `json:"requestId"`
+	NextCursor json.RawMessage `json:"nextCursor"`
 }
 
 func transportError(ctx context.Context, err error) error {
@@ -192,7 +193,7 @@ func (c *Client) request(ctx context.Context, method string, segments []string, 
 		Data json.RawMessage `json:"data"`
 		Meta responseMeta    `json:"meta"`
 	}
-	if json.Unmarshal(b, &envelope) != nil || len(envelope.Data) == 0 || (!allowNull && bytes.Equal(envelope.Data, []byte("null"))) {
+	if json.Unmarshal(b, &envelope) != nil || !validID(envelope.Meta.RequestID, "req") || len(envelope.Data) == 0 || (!allowNull && bytes.Equal(envelope.Data, []byte("null"))) {
 		return meta, ErrProtocol
 	}
 	if out != nil && json.Unmarshal(envelope.Data, out) != nil {

@@ -40,10 +40,10 @@ func TestAuthenticatedEnvelope(t *testing.T) {
 		if r.URL.RequestURI() != "/namespaces" || r.Method != "GET" || r.Header.Get("x-api-key") != testKey || r.Header.Get("Accept") != "application/json" {
 			t.Errorf("wrong origin request or headers")
 		}
-		fmt.Fprint(w, `{"data":[{"id":"ns_a","name":"demo","status":"ready"}],"meta":{"requestId":"example"}}`)
+		fmt.Fprint(w, fixtureIDs.Replace(dataEnvelope("["+namespaceFixture+"]")))
 	}))
 	ns, err := c.ListNamespaces(t.Context())
-	if err != nil || len(ns) != 1 || ns[0].ID != "ns_a" || ns[0].Status != "ready" {
+	if err != nil || len(ns) != 1 || ns[0].ID != nsID || ns[0].Status != "ready" {
 		t.Fatalf("unexpected result %v %v", ns, err)
 	}
 }
@@ -170,12 +170,10 @@ func sameJSON(a, b string) bool {
 
 func TestRoutesAndPayloads(t *testing.T) {
 	ctx := t.Context()
-	obj := `{"id":"x","namespaceId":"ns","agentId":"a","name":"n","status":"ready","deploymentId":"r","revisionId":"r","configurationId":"c","configurationGeneration":2,"generation":2,"kind":"agent","values":{},"current":{"version":2,"mode":"static"},"displayName":"T"}`
-	list := "[" + obj + "]"
 	var emptyBindings = []CredentialBinding{}
 	cfg := json.RawMessage(`{"nested":[1,false]}`)
 	dest := []Destination{{Host: "svc.invalid", Port: 443, Path: "/api", Method: "GET"}}
-	first := DeployFirstRequest{Key: "first-key", ExpectedConfigurationID: "c", ExpectedGeneration: 2, Development: true, HarnessOverrides: json.RawMessage(`{"test":1}`)}
+	first := DeployFirstRequest{Key: "first-key", ExpectedConfigurationID: cfgID, ExpectedGeneration: 2, Development: true, HarnessOverrides: json.RawMessage(`{"test":1}`)}
 	raw := []byte("abc")
 	digest := strings.Repeat("a", 64)
 	archiveSHA := "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
@@ -186,108 +184,111 @@ func TestRoutesAndPayloads(t *testing.T) {
 		data               string
 		call               func(*Client) error
 	}{
-		{"GET", "/namespaces/ns", "", 200, obj, func(c *Client) error { _, err := c.GetNamespace(ctx, "ns"); return err }},
-		{"POST", "/namespaces", `{"name":"demo","existingNamespace":"backing"}`, 201, obj, func(c *Client) error {
+		{"GET", "/namespaces/@ns", "", 200, namespaceFixture, func(c *Client) error { _, err := c.GetNamespace(ctx, nsID); return err }},
+		{"POST", "/namespaces", `{"name":"demo","existingNamespace":"backing"}`, 201, namespaceFixture, func(c *Client) error {
 			_, err := c.CreateNamespace(ctx, CreateNamespaceRequest{Name: "demo", ExistingNamespace: "backing"})
 			return err
 		}},
-		{"DELETE", "/namespaces/ns", "", 202, obj, func(c *Client) error { return c.DeleteNamespace(ctx, "ns") }},
-		{"POST", "/namespaces/ns/configurations", `{"kind":"agent","values":{"nested":[1,false]}}`, 201, obj, func(c *Client) error {
-			_, err := c.CreateConfiguration(ctx, "ns", CreateConfigurationRequest{Values: cfg})
+		{"DELETE", "/namespaces/@ns", "", 202, strings.Replace(namespaceFixture, "ready", "deleting", 1), func(c *Client) error { return c.DeleteNamespace(ctx, nsID) }},
+		{"POST", "/namespaces/@ns/configurations", `{"kind":"agent","values":{"nested":[1,false]}}`, 201, configurationFixture, func(c *Client) error {
+			_, err := c.CreateConfiguration(ctx, nsID, CreateConfigurationRequest{Values: cfg})
 			return err
 		}},
-		{"GET", "/namespaces/ns/configurations/c", "", 200, obj, func(c *Client) error { _, err := c.GetConfiguration(ctx, "ns", "c"); return err }},
-		{"PATCH", "/namespaces/ns/configurations/c", `{"expectedGeneration":2,"values":{"nested":[1,false]},"secretBindings":{}}`, 200, obj, func(c *Client) error {
-			_, err := c.UpdateConfiguration(ctx, "ns", "c", UpdateConfigurationRequest{ExpectedGeneration: 2, Values: cfg, SecretBindings: json.RawMessage(`{}`)})
+		{"GET", "/namespaces/@ns/configurations/@cfg", "", 200, configurationFixture, func(c *Client) error { _, err := c.GetConfiguration(ctx, nsID, cfgID); return err }},
+		{"PATCH", "/namespaces/@ns/configurations/@cfg", `{"expectedGeneration":2,"values":{"nested":[1,false]},"secretBindings":{}}`, 200, configurationFixture, func(c *Client) error {
+			_, err := c.UpdateConfiguration(ctx, nsID, cfgID, UpdateConfigurationRequest{ExpectedGeneration: 2, Values: cfg, SecretBindings: json.RawMessage(`{}`)})
 			return err
 		}},
-		{"DELETE", "/namespaces/ns/configurations/c", "", 204, "", func(c *Client) error { return c.DeleteConfiguration(ctx, "ns", "c") }},
-		{"POST", "/namespaces/ns/agents", `{"name":"A","configurationId":"c","executionMode":"embedded","expectedConfigurationGeneration":2,"initialWorkspaceFiles":{"USER.md":""},"nativeAdmin":false}`, 201, obj, func(c *Client) error {
+		{"DELETE", "/namespaces/@ns/configurations/@cfg", "", 204, "", func(c *Client) error { return c.DeleteConfiguration(ctx, nsID, cfgID) }},
+		{"POST", "/namespaces/@ns/agents", `{"name":"A","configurationId":"@cfg","executionMode":"embedded","expectedConfigurationGeneration":2,"initialWorkspaceFiles":{"USER.md":""},"nativeAdmin":false}`, 201, strings.Replace(agentFixture, "dedicated", "embedded", 1), func(c *Client) error {
 			v := false
-			_, err := c.CreateAgent(ctx, "ns", CreateAgentRequest{Name: "A", ExpectedConfigurationGeneration: 2, InitialWorkspaceFiles: map[string]string{"USER.md": ""}, NativeAdmin: &v, AgentDraft: AgentDraft{ConfigurationID: "c", ExecutionMode: "embedded"}})
+			_, err := c.CreateAgent(ctx, nsID, CreateAgentRequest{Name: "A", ExpectedConfigurationGeneration: 2, InitialWorkspaceFiles: map[string]string{"USER.md": ""}, NativeAdmin: &v, AgentDraft: AgentDraft{ConfigurationID: cfgID, ExecutionMode: "embedded"}})
 			return err
 		}},
-		{"GET", "/namespaces/ns/agents", "", 200, list, func(c *Client) error { _, err := c.ListAgents(ctx, "ns"); return err }},
-		{"GET", "/namespaces/ns/agents/a", "", 200, obj, func(c *Client) error { _, err := c.GetAgent(ctx, "ns", "a"); return err }},
-		{"PATCH", "/namespaces/ns/agents/a", `{"configurationId":"c","credentialSources":[],"plugins":{},"harnessAuth":null}`, 200, obj, func(c *Client) error {
-			_, err := c.UpdateAgent(ctx, "ns", "a", UpdateAgentRequest{AgentDraft: AgentDraft{ConfigurationID: "c", CredentialSources: &emptyBindings, Plugins: json.RawMessage(`{}`), HarnessAuth: json.RawMessage("null")}})
+		{"GET", "/namespaces/@ns/agents", "", 200, "[" + agentFixture + "]", func(c *Client) error { _, err := c.ListAgents(ctx, nsID); return err }},
+		{"GET", "/namespaces/@ns/agents/@agt", "", 200, agentFixture, func(c *Client) error { _, err := c.GetAgent(ctx, nsID, agtID); return err }},
+		{"PATCH", "/namespaces/@ns/agents/@agt", `{"configurationId":"@cfg","credentialSources":[],"plugins":{"p":{"enabled":true,"driverPolicy":{"visible":true}}},"harnessAuth":null}`, 200, agentFixture, func(c *Client) error {
+			_, err := c.UpdateAgent(ctx, nsID, agtID, UpdateAgentRequest{AgentDraft: AgentDraft{ConfigurationID: cfgID, CredentialSources: &emptyBindings, Plugins: &PluginSelections{"p": {Enabled: true, DriverPolicy: json.RawMessage(`{"visible":true}`)}}, HarnessAuth: json.RawMessage("null")}})
 			return err
 		}},
-		{"POST", "/namespaces/ns/agents/a/stop?expectedActiveRevisionId=r", "", 202, obj, func(c *Client) error { _, err := c.StopAgent(ctx, "ns", "a", "r"); return err }},
-		{"POST", "/namespaces/ns/agents/a/deploy-first", `{"key":"first-key","expectedConfigurationId":"c","expectedGeneration":2,"development":true,"harnessOverrides":{"test":1}}`, 202, obj, func(c *Client) error { _, err := c.DeployFirst(ctx, "ns", "a", first); return err }},
-		{"GET", "/namespaces/ns/agents/a/deploy-first/first-key/c/2?development=true&harnessOverrides=%7B%22test%22%3A1%7D", "", 200, "null", func(c *Client) error {
-			v, err := c.GetFirstDeploymentReceipt(ctx, "ns", "a", first)
+		{"POST", "/namespaces/@ns/agents/@agt/stop?expectedActiveRevisionId=@rev", "", 202, strings.Replace(agentFixture, "running", "stopped", 1), func(c *Client) error { _, err := c.StopAgent(ctx, nsID, agtID, revID); return err }},
+		{"POST", "/namespaces/@ns/agents/@agt/deploy-first", `{"key":"first-key","expectedConfigurationId":"@cfg","expectedGeneration":2,"development":true,"harnessOverrides":{"test":1}}`, 202, receiptFixture, func(c *Client) error { _, err := c.DeployFirst(ctx, nsID, agtID, first); return err }},
+		{"GET", "/namespaces/@ns/agents/@agt/deploy-first/first-key/@cfg/2?development=true&harnessOverrides=%7B%22test%22%3A1%7D", "", 200, "null", func(c *Client) error {
+			v, err := c.GetFirstDeploymentReceipt(ctx, nsID, agtID, first)
 			if v != nil {
 				t.Error("null receipt decoded as confirmed deployment")
 			}
 			return err
 		}},
-		{"POST", "/namespaces/ns/agents/a/deploy", `{}`, 202, obj, func(c *Client) error { _, err := c.DeployAgent(ctx, "ns", "a", DeployRequest{}); return err }},
-		{"GET", "/namespaces/ns/agents/a/deployments/r", "", 200, obj, func(c *Client) error {
-			v, err := c.GetDeployment(ctx, "ns", "a", "r")
-			if err == nil && v.DeploymentID != "r" {
+		{"POST", "/namespaces/@ns/agents/@agt/deploy", `{}`, 202, revisionFixture, func(c *Client) error { _, err := c.DeployAgent(ctx, nsID, agtID, DeployRequest{}); return err }},
+		{"GET", "/namespaces/@ns/agents/@agt/deployments/@rev", "", 200, deploymentFixture, func(c *Client) error {
+			v, err := c.GetDeployment(ctx, nsID, agtID, revID)
+			if err == nil && v.DeploymentID != revID {
 				t.Error("deployment ID lost")
 			}
 			return err
 		}},
-		{"GET", "/namespaces/ns/agents/a/revisions?cursor=opaque&limit=2", "", 200, list, func(c *Client) error {
-			v, err := c.ListRevisions(ctx, "ns", "a", 2, "opaque")
-			if err == nil && (len(v.Items) != 1 || v.NextCursor != "next") {
+		{"GET", "/namespaces/@ns/agents/@agt/revisions?cursor=v1.3&limit=2", "", 200, "[" + summaryFixture + "]", func(c *Client) error {
+			v, err := c.ListRevisions(ctx, nsID, agtID, 2, "v1.3")
+			if err == nil && (len(v.Items) != 1 || v.NextCursor != "v1.2") {
 				t.Error("pagination lost")
 			}
 			return err
 		}},
-		{"GET", "/namespaces/ns/agents/a/revisions/r", "", 200, obj, func(c *Client) error { _, err := c.GetRevision(ctx, "ns", "a", "r"); return err }},
-		{"DELETE", "/namespaces/ns/agents/a", "", 202, obj, func(c *Client) error { return c.DeleteAgent(ctx, "ns", "a") }},
-		{"GET", "/namespaces/ns/agents/a/workspace/files/USER.md", "", 200, `{"name":"USER.md","content":""}`, func(c *Client) error { _, err := c.GetWorkspaceFile(ctx, "ns", "a", "USER.md"); return err }},
-		{"PUT", "/namespaces/ns/agents/a/workspace/files/USER.md", `{"content":"document"}`, 200, `{"name":"USER.md","size":8}`, func(c *Client) error { _, err := c.PutWorkspaceFile(ctx, "ns", "a", "USER.md", "document"); return err }},
-		{"GET", "/namespaces/ns/credential-sources", "", 200, list, func(c *Client) error { _, err := c.ListCredentialSources(ctx, "ns"); return err }},
-		{"GET", "/namespaces/ns/credential-sources/x", "", 200, obj, func(c *Client) error { _, err := c.GetCredentialSource(ctx, "ns", "x"); return err }},
-		{"POST", "/namespaces/ns/credential-sources", `{"name":"key","type":"static","secret":"test-only","connectionTemplateId":"t"}`, 201, obj, func(c *Client) error {
-			_, err := c.CreateCredentialSource(ctx, "ns", CreateCredentialSourceRequest{Name: "key", Secret: "test-only", ConnectionTemplateID: "t"})
+		{"GET", "/namespaces/@ns/agents/@agt/revisions/@rev", "", 200, revisionFixture, func(c *Client) error { _, err := c.GetRevision(ctx, nsID, agtID, revID); return err }},
+		{"DELETE", "/namespaces/@ns/agents/@agt", "", 202, strings.Replace(agentFixture, "active", "deleting", 1), func(c *Client) error { return c.DeleteAgent(ctx, nsID, agtID) }},
+		{"GET", "/namespaces/@ns/agents/@agt/workspace/files/USER.md", "", 200, `{"name":"USER.md","content":""}`, func(c *Client) error { _, err := c.GetWorkspaceFile(ctx, nsID, agtID, "USER.md"); return err }},
+		{"PUT", "/namespaces/@ns/agents/@agt/workspace/files/USER.md", `{"content":"document"}`, 200, `{"name":"USER.md","size":8}`, func(c *Client) error {
+			_, err := c.PutWorkspaceFile(ctx, nsID, agtID, "USER.md", "document")
 			return err
 		}},
-		{"PATCH", "/namespaces/ns/credential-sources/x", `{"config":{}}`, 200, obj, func(c *Client) error {
+		{"GET", "/namespaces/@ns/credential-sources", "", 200, "[" + credentialFixture + "]", func(c *Client) error { _, err := c.ListCredentialSources(ctx, nsID); return err }},
+		{"GET", "/namespaces/@ns/credential-sources/@cs", "", 200, credentialFixture, func(c *Client) error { _, err := c.GetCredentialSource(ctx, nsID, csID); return err }},
+		{"POST", "/namespaces/@ns/credential-sources", `{"name":"key","type":"static","secret":"test-only","connectionTemplateId":"@ctp"}`, 201, credentialFixture, func(c *Client) error {
+			_, err := c.CreateCredentialSource(ctx, nsID, CreateCredentialSourceRequest{Name: "key", Secret: "test-only", ConnectionTemplateID: ctpID})
+			return err
+		}},
+		{"PATCH", "/namespaces/@ns/credential-sources/@cs", `{"config":{}}`, 200, credentialFixture, func(c *Client) error {
 			x := map[string]string{}
-			_, err := c.UpdateCredentialSource(ctx, "ns", "x", UpdateCredentialSourceRequest{Config: &x})
+			_, err := c.UpdateCredentialSource(ctx, nsID, csID, UpdateCredentialSourceRequest{Config: &x})
 			return err
 		}},
-		{"DELETE", "/namespaces/ns/credential-sources/x", "", 204, "", func(c *Client) error { return c.DeleteCredentialSource(ctx, "ns", "x") }},
-		{"GET", "/connection-templates", "", 200, list, func(c *Client) error { _, err := c.ListConnectionTemplates(ctx); return err }},
-		{"GET", "/namespaces/ns/connection-templates", "", 200, list, func(c *Client) error { _, err := c.ListUsableConnectionTemplates(ctx, "ns"); return err }},
-		{"GET", "/connection-templates/t", "", 200, obj, func(c *Client) error { _, err := c.GetConnectionTemplate(ctx, "t"); return err }},
-		{"POST", "/connection-templates", `{"mode":"static","displayName":"T","namespaceId":"ns","destinations":[{"host":"svc.invalid","port":443,"path":"/api","method":"GET"}]}`, 201, obj, func(c *Client) error {
-			_, err := c.CreateConnectionTemplate(ctx, CreateConnectionTemplateRequest{DisplayName: "T", NamespaceID: "ns", Destinations: dest})
+		{"DELETE", "/namespaces/@ns/credential-sources/@cs", "", 204, "", func(c *Client) error { return c.DeleteCredentialSource(ctx, nsID, csID) }},
+		{"GET", "/connection-templates", "", 200, "[" + templateFixture + "]", func(c *Client) error { _, err := c.ListConnectionTemplates(ctx); return err }},
+		{"GET", "/namespaces/@ns/connection-templates", "", 200, "[" + templateFixture + "]", func(c *Client) error { _, err := c.ListUsableConnectionTemplates(ctx, nsID); return err }},
+		{"GET", "/connection-templates/@ctp", "", 200, templateFixture, func(c *Client) error { _, err := c.GetConnectionTemplate(ctx, ctpID); return err }},
+		{"POST", "/connection-templates", `{"mode":"static","displayName":"T","namespaceId":"@ns","destinations":[{"host":"svc.invalid","port":443,"path":"/api","method":"GET"}]}`, 201, templateFixture, func(c *Client) error {
+			_, err := c.CreateConnectionTemplate(ctx, CreateConnectionTemplateRequest{DisplayName: "T", NamespaceID: nsID, Destinations: dest})
 			return err
 		}},
-		{"PATCH", "/connection-templates/t", `{"displayName":"new"}`, 200, obj, func(c *Client) error {
-			_, err := c.UpdateConnectionTemplate(ctx, "t", UpdateConnectionTemplateRequest{DisplayName: "new"})
+		{"PATCH", "/connection-templates/@ctp", `{"displayName":"new"}`, 200, strings.Replace(templateFixture, `"T"`, `"new"`, 1), func(c *Client) error {
+			_, err := c.UpdateConnectionTemplate(ctx, ctpID, UpdateConnectionTemplateRequest{DisplayName: "new"})
 			return err
 		}},
-		{"PATCH", "/connection-templates/t", `{"mode":"static","destinations":[{"host":"svc.invalid","port":443,"path":"/api","method":"GET"}]}`, 200, obj, func(c *Client) error {
-			_, err := c.UpdateConnectionTemplate(ctx, "t", UpdateConnectionTemplateRequest{Destinations: dest})
+		{"PATCH", "/connection-templates/@ctp", `{"mode":"static","destinations":[{"host":"svc.invalid","port":443,"path":"/api","method":"GET"}]}`, 200, templateFixture, func(c *Client) error {
+			_, err := c.UpdateConnectionTemplate(ctx, ctpID, UpdateConnectionTemplateRequest{Destinations: dest})
 			return err
 		}},
-		{"DELETE", "/connection-templates/t", "", 204, "", func(c *Client) error { return c.DeleteConnectionTemplate(ctx, "t") }},
-		{"POST", "/namespaces/ns/plugin-releases/preview", `{"archiveBase64":"YWJj","marketplaceEntry":"p"}`, 200, reviewed, func(c *Client) error {
-			_, err := c.PreviewPluginArchive(ctx, "ns", PluginArchive{Archive: raw, MarketplaceEntry: "p"})
+		{"DELETE", "/connection-templates/@ctp", "", 204, "", func(c *Client) error { return c.DeleteConnectionTemplate(ctx, ctpID) }},
+		{"POST", "/namespaces/@ns/plugin-releases/preview", `{"archiveBase64":"YWJj","marketplaceEntry":"p"}`, 200, reviewed, func(c *Client) error {
+			_, err := c.PreviewPluginArchive(ctx, nsID, PluginArchive{Archive: raw, MarketplaceEntry: "p"})
 			return err
 		}},
-		{"POST", "/namespaces/ns/plugin-releases", `{"archiveBase64":"YWJj","marketplaceEntry":"p","digest":"` + digest + `","archiveSha256":"` + archiveSHA + `"}`, 200, reviewed, func(c *Client) error {
-			_, err := c.PublishPluginArchive(ctx, "ns", PluginArchive{Archive: raw, MarketplaceEntry: "p"}, digest, archiveSHA)
+		{"POST", "/namespaces/@ns/plugin-releases", `{"archiveBase64":"YWJj","marketplaceEntry":"p","digest":"` + digest + `","archiveSha256":"` + archiveSHA + `"}`, 200, reviewed, func(c *Client) error {
+			_, err := c.PublishPluginArchive(ctx, nsID, PluginArchive{Archive: raw, MarketplaceEntry: "p"}, digest, archiveSHA)
 			return err
 		}},
-		{"GET", "/namespaces/ns/presets", "", 200, list, func(c *Client) error { _, err := c.ListPresets(ctx, "ns"); return err }},
-		{"GET", "/namespaces/ns/service-accounts", "", 200, list, func(c *Client) error { _, err := c.ListServiceAccounts(ctx, "ns"); return err }},
+		{"GET", "/namespaces/@ns/presets", "", 200, "[" + `{"id":"@pre","name":"preset","namespaceId":"@ns"}` + "]", func(c *Client) error { _, err := c.ListPresets(ctx, nsID); return err }},
+		{"GET", "/namespaces/@ns/service-accounts", "", 200, "[" + `{"id":"@sa","name":"sa","namespaceId":"@ns"}` + "]", func(c *Client) error { _, err := c.ListServiceAccounts(ctx, nsID); return err }},
 	}
 	for _, tc := range calls {
 		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
 			c := checkedClient(t, options(t, func(w http.ResponseWriter, r *http.Request) {
-				if r.Method != tc.method || r.URL.RequestURI() != tc.path || r.Header.Get("x-api-key") != testKey {
+				if r.Method != tc.method || r.URL.RequestURI() != fixtureIDs.Replace(tc.path) || r.Header.Get("x-api-key") != testKey {
 					t.Errorf("unexpected request %s %s", r.Method, r.URL.RequestURI())
 				}
 				b, _ := io.ReadAll(r.Body)
-				if !(len(b) == 0 && tc.body == "") && !sameJSON(string(b), tc.body) {
+				if !(len(b) == 0 && tc.body == "") && !sameJSON(string(b), fixtureIDs.Replace(tc.body)) {
 					t.Errorf("wrong request payload")
 				}
 				if tc.body != "" && r.Header.Get("Content-Type") != "application/json" {
@@ -295,7 +296,7 @@ func TestRoutesAndPayloads(t *testing.T) {
 				}
 				w.WriteHeader(tc.status)
 				if tc.status != 204 {
-					fmt.Fprintf(w, `{"data":%s,"meta":{"nextCursor":"next","requestId":"example"}}`, tc.data)
+					fmt.Fprint(w, fixtureIDs.Replace(`{"data":`+tc.data+`,"meta":{"nextCursor":"v1.2","requestId":"@req"}}`))
 				}
 			}))
 			if err := tc.call(c); err != nil {

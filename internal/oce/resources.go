@@ -17,16 +17,21 @@ type CreateNamespaceRequest struct {
 }
 
 func (c *Client) ListNamespaces(ctx context.Context) ([]Namespace, error) {
-	return list[Namespace](ctx, c, []string{"namespaces"})
+	return resourceList[Namespace](ctx, c, []string{"namespaces"}, expectation{})
 }
 func (c *Client) GetNamespace(ctx context.Context, id string) (*Namespace, error) {
-	return object[Namespace](ctx, c, "GET", nsPath(id), nil, nil, 200)
+	return resource[Namespace](ctx, c, "GET", nsPath(id), nil, nil, 200, expectation{id: id})
 }
 func (c *Client) CreateNamespace(ctx context.Context, in CreateNamespaceRequest) (*Namespace, error) {
-	return object[Namespace](ctx, c, "POST", []string{"namespaces"}, nil, in, 201)
+	v, err := resource[Namespace](ctx, c, "POST", []string{"namespaces"}, nil, in, 201, expectation{name: in.Name})
+	if err == nil && v.ExistingNamespace != in.ExistingNamespace {
+		return nil, ErrProtocol
+	}
+	return v, err
 }
 func (c *Client) DeleteNamespace(ctx context.Context, id string) error {
-	return c.delete(ctx, nsPath(id), 202)
+	_, err := resource[Namespace](ctx, c, "DELETE", nsPath(id), nil, nil, 202, expectation{id: id})
+	return err
 }
 
 type Configuration struct {
@@ -52,16 +57,16 @@ func (c *Client) CreateConfiguration(ctx context.Context, ns string, in CreateCo
 		Kind string `json:"kind"`
 		CreateConfigurationRequest
 	}{"agent", in}
-	return object[Configuration](ctx, c, "POST", nsPath(ns, "configurations"), nil, body, 201)
+	return resource[Configuration](ctx, c, "POST", nsPath(ns, "configurations"), nil, body, 201, expectation{ns: ns})
 }
 func (c *Client) GetConfiguration(ctx context.Context, ns, id string) (*Configuration, error) {
-	return object[Configuration](ctx, c, "GET", nsPath(ns, "configurations", id), nil, nil, 200)
+	return resource[Configuration](ctx, c, "GET", nsPath(ns, "configurations", id), nil, nil, 200, expectation{ns: ns, id: id})
 }
 func (c *Client) UpdateConfiguration(ctx context.Context, ns, id string, in UpdateConfigurationRequest) (*Configuration, error) {
 	if in.ExpectedGeneration < 1 {
 		return nil, ErrInvalid
 	}
-	return object[Configuration](ctx, c, "PATCH", nsPath(ns, "configurations", id), nil, in, 200)
+	return resource[Configuration](ctx, c, "PATCH", nsPath(ns, "configurations", id), nil, in, 200, expectation{ns: ns, id: id, generation: in.ExpectedGeneration + 1})
 }
 func (c *Client) DeleteConfiguration(ctx context.Context, ns, id string) error {
 	return c.delete(ctx, nsPath(ns, "configurations", id), 204)
@@ -88,23 +93,27 @@ type UpdateCredentialSourceRequest struct {
 }
 
 func (c *Client) ListCredentialSources(ctx context.Context, ns string) ([]CredentialSource, error) {
-	return list[CredentialSource](ctx, c, nsPath(ns, "credential-sources"))
+	return resourceList[CredentialSource](ctx, c, nsPath(ns, "credential-sources"), expectation{ns: ns})
 }
 func (c *Client) GetCredentialSource(ctx context.Context, ns, id string) (*CredentialSource, error) {
-	return object[CredentialSource](ctx, c, "GET", nsPath(ns, "credential-sources", id), nil, nil, 200)
+	return resource[CredentialSource](ctx, c, "GET", nsPath(ns, "credential-sources", id), nil, nil, 200, expectation{ns: ns, id: id})
 }
 func (c *Client) CreateCredentialSource(ctx context.Context, ns string, in CreateCredentialSourceRequest) (*CredentialSource, error) {
 	body := struct {
 		Type string `json:"type"`
 		CreateCredentialSourceRequest
 	}{"static", in}
-	return object[CredentialSource](ctx, c, "POST", nsPath(ns, "credential-sources"), nil, body, 201)
+	v, err := resource[CredentialSource](ctx, c, "POST", nsPath(ns, "credential-sources"), nil, body, 201, expectation{ns: ns, name: in.Name})
+	if err == nil && (v.Type != "static" || v.ConnectionTemplateID != in.ConnectionTemplateID) {
+		return nil, ErrProtocol
+	}
+	return v, err
 }
 func (c *Client) UpdateCredentialSource(ctx context.Context, ns, id string, in UpdateCredentialSourceRequest) (*CredentialSource, error) {
 	if in.Secret == nil && in.Config == nil {
 		return nil, ErrInvalid
 	}
-	return object[CredentialSource](ctx, c, "PATCH", nsPath(ns, "credential-sources", id), nil, in, 200)
+	return resource[CredentialSource](ctx, c, "PATCH", nsPath(ns, "credential-sources", id), nil, in, 200, expectation{ns: ns, id: id})
 }
 func (c *Client) DeleteCredentialSource(ctx context.Context, ns, id string) error {
 	return c.delete(ctx, nsPath(ns, "credential-sources", id), 204)
@@ -138,20 +147,24 @@ type UpdateConnectionTemplateRequest struct {
 }
 
 func (c *Client) ListConnectionTemplates(ctx context.Context) ([]ConnectionTemplate, error) {
-	return list[ConnectionTemplate](ctx, c, []string{"connection-templates"})
+	return resourceList[ConnectionTemplate](ctx, c, []string{"connection-templates"}, expectation{})
 }
 func (c *Client) ListUsableConnectionTemplates(ctx context.Context, ns string) ([]ConnectionTemplate, error) {
-	return list[ConnectionTemplate](ctx, c, nsPath(ns, "connection-templates"))
+	return resourceList[ConnectionTemplate](ctx, c, nsPath(ns, "connection-templates"), expectation{ns: ns})
 }
 func (c *Client) GetConnectionTemplate(ctx context.Context, id string) (*ConnectionTemplate, error) {
-	return object[ConnectionTemplate](ctx, c, "GET", []string{"connection-templates", id}, nil, nil, 200)
+	return resource[ConnectionTemplate](ctx, c, "GET", []string{"connection-templates", id}, nil, nil, 200, expectation{id: id})
 }
 func (c *Client) CreateConnectionTemplate(ctx context.Context, in CreateConnectionTemplateRequest) (*ConnectionTemplate, error) {
 	body := struct {
 		Mode string `json:"mode"`
 		CreateConnectionTemplateRequest
 	}{"static", in}
-	return object[ConnectionTemplate](ctx, c, "POST", []string{"connection-templates"}, nil, body, 201)
+	v, err := resource[ConnectionTemplate](ctx, c, "POST", []string{"connection-templates"}, nil, body, 201, expectation{ns: in.NamespaceID, name: in.DisplayName})
+	if err == nil && (v.NamespaceID != in.NamespaceID || v.Current.Mode != "static") {
+		return nil, ErrProtocol
+	}
+	return v, err
 }
 func (c *Client) UpdateConnectionTemplate(ctx context.Context, id string, in UpdateConnectionTemplateRequest) (*ConnectionTemplate, error) {
 	mode := ""
@@ -167,7 +180,7 @@ func (c *Client) UpdateConnectionTemplate(ctx context.Context, id string, in Upd
 		Mode string `json:"mode,omitempty"`
 		UpdateConnectionTemplateRequest
 	}{mode, in}
-	return object[ConnectionTemplate](ctx, c, "PATCH", []string{"connection-templates", id}, nil, body, 200)
+	return resource[ConnectionTemplate](ctx, c, "PATCH", []string{"connection-templates", id}, nil, body, 200, expectation{id: id, name: in.DisplayName})
 }
 func (c *Client) DeleteConnectionTemplate(ctx context.Context, id string) error {
 	return c.delete(ctx, []string{"connection-templates", id}, 204)
@@ -181,8 +194,8 @@ type NamedResource struct {
 }
 
 func (c *Client) ListPresets(ctx context.Context, ns string) ([]NamedResource, error) {
-	return list[NamedResource](ctx, c, nsPath(ns, "presets"))
+	return resourceList[NamedResource](ctx, c, nsPath(ns, "presets"), expectation{ns: ns, id: "pre"})
 }
 func (c *Client) ListServiceAccounts(ctx context.Context, ns string) ([]NamedResource, error) {
-	return list[NamedResource](ctx, c, nsPath(ns, "service-accounts"))
+	return resourceList[NamedResource](ctx, c, nsPath(ns, "service-accounts"), expectation{ns: ns, id: "sa"})
 }

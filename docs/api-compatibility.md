@@ -20,3 +20,7 @@ The client can list visible agents, sources, usable templates, presets and servi
 The client accepts an HTTPS origin and sends the API key only to that origin. TLS uses system trust roots and optionally adds a PEM CA bundle. The default timeout is 30 seconds per request. Redirects fail locally, including same-host redirects. Successful JSON responses are limited to 4 MiB. Errors expose an HTTP status, category and recognized domain codes. Server-provided error text and request credentials stay out of error messages.
 
 Unit tests use local HTTPS fixtures. They check authentication, redirects, TLS, timeout and cancellation, error handling, envelope bounds and method/path/payload contracts. No live mutation was used to establish this profile.
+
+Successful replies must include a request ID. The client checks the type and scope of returned resource IDs, known request identities and required lifecycle fields before returning them. A malformed success on a write yields ErrProtocol. The server may already have admitted that write, so the caller must recover its result before retrying a non-idempotent operation.
+
+The editable agent carries a plugin selection map. A saved revision includes the plugin driver and nests that same map under `plugins.plugins`. Its harness records the execution mode at deployment time. An unreadable revision carries a configuration read error instead. Revision history requires either a valid continuation cursor or an explicit null cursor at the end of the page.

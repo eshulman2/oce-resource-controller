@@ -14,6 +14,44 @@ type CredentialBinding struct {
 	Environment string `json:"environment,omitempty"`
 }
 
+// PluginSelections is the editable agent map. Saved revisions wrap it with a driver.
+type PluginSelections map[string]PluginSelection
+type PluginSelection struct {
+	Enabled      bool            `json:"enabled"`
+	Approvers    json.RawMessage `json:"approvers,omitempty"`
+	DriverPolicy json.RawMessage `json:"driverPolicy,omitempty"`
+	ToolDefaults json.RawMessage `json:"toolDefaults,omitempty"`
+	Tools        json.RawMessage `json:"tools,omitempty"`
+}
+
+func (p *PluginSelection) UnmarshalJSON(raw []byte) error {
+	type fields PluginSelection
+	var v struct {
+		fields
+		Enabled *bool `json:"enabled"`
+	}
+	if json.Unmarshal(raw, &v) != nil || v.Enabled == nil {
+		return ErrProtocol
+	}
+	*p = PluginSelection(v.fields)
+	p.Enabled = *v.Enabled
+	return nil
+}
+
+type SavedPlugins struct {
+	Driver  PluginDriver     `json:"driver"`
+	Plugins PluginSelections `json:"plugins"`
+}
+type PluginDriver struct {
+	ID             string `json:"id"`
+	Implementation string `json:"implementation"`
+}
+type RevisionHarness struct {
+	ID      string `json:"id"`
+	Version string `json:"version"`
+	Mode    string `json:"mode"`
+}
+
 type Agent struct {
 	ID                     string              `json:"id"`
 	NamespaceID            string              `json:"namespaceId"`
@@ -26,7 +64,7 @@ type Agent struct {
 	ExecutionMode          string              `json:"executionMode"`
 	GatewayManagedMode     bool                `json:"gatewayManagedMode"`
 	CredentialSources      []CredentialBinding `json:"credentialSources,omitempty"`
-	Plugins                json.RawMessage     `json:"plugins,omitempty"`
+	Plugins                PluginSelections    `json:"plugins,omitempty"`
 	HarnessAuth            json.RawMessage     `json:"harnessAuth,omitempty"`
 	NetworkProxy           json.RawMessage     `json:"networkProxy,omitempty"`
 }
@@ -34,7 +72,7 @@ type AgentDraft struct {
 	ConfigurationID   string               `json:"configurationId"`
 	ExecutionMode     string               `json:"executionMode,omitempty"`
 	CredentialSources *[]CredentialBinding `json:"credentialSources,omitempty"`
-	Plugins           json.RawMessage      `json:"plugins,omitempty"`
+	Plugins           *PluginSelections    `json:"plugins,omitempty"`
 	HarnessAuth       json.RawMessage      `json:"harnessAuth,omitempty"`
 }
 type CreateAgentRequest struct {
@@ -47,10 +85,10 @@ type CreateAgentRequest struct {
 type UpdateAgentRequest struct{ AgentDraft }
 
 func (c *Client) ListAgents(ctx context.Context, ns string) ([]Agent, error) {
-	return list[Agent](ctx, c, nsPath(ns, "agents"))
+	return resourceList[Agent](ctx, c, nsPath(ns, "agents"), expectation{ns: ns, allowPartial: true})
 }
 func (c *Client) GetAgent(ctx context.Context, ns, id string) (*Agent, error) {
-	return object[Agent](ctx, c, "GET", agentPath(ns, id), nil, nil, 200)
+	return resource[Agent](ctx, c, "GET", agentPath(ns, id), nil, nil, 200, expectation{id: id, ns: ns, allowPartial: true})
 }
 func (c *Client) CreateAgent(ctx context.Context, ns string, in CreateAgentRequest) (*Agent, error) {
 	for name, content := range in.InitialWorkspaceFiles {
@@ -58,20 +96,21 @@ func (c *Client) CreateAgent(ctx context.Context, ns string, in CreateAgentReque
 			return nil, ErrInvalid
 		}
 	}
-	return object[Agent](ctx, c, "POST", nsPath(ns, "agents"), nil, in, 201)
+	return resource[Agent](ctx, c, "POST", nsPath(ns, "agents"), nil, in, 201, expectation{ns: ns, name: in.Name, config: in.ConfigurationID})
 }
 func (c *Client) UpdateAgent(ctx context.Context, ns, id string, in UpdateAgentRequest) (*Agent, error) {
-	return object[Agent](ctx, c, "PATCH", agentPath(ns, id), nil, in, 200)
+	return resource[Agent](ctx, c, "PATCH", agentPath(ns, id), nil, in, 200, expectation{ns: ns, id: id, config: in.ConfigurationID})
 }
 func (c *Client) DeleteAgent(ctx context.Context, ns, id string) error {
-	return c.delete(ctx, agentPath(ns, id), 202)
+	_, err := resource[Agent](ctx, c, "DELETE", agentPath(ns, id), nil, nil, 202, expectation{ns: ns, id: id})
+	return err
 }
 func (c *Client) StopAgent(ctx context.Context, ns, id, expectedActiveRevisionID string) (*Agent, error) {
 	if expectedActiveRevisionID == "" {
 		return nil, ErrInvalid
 	}
 	query := url.Values{"expectedActiveRevisionId": {expectedActiveRevisionID}}
-	return object[Agent](ctx, c, "POST", agentPath(ns, id, "stop"), query, nil, 202)
+	return resource[Agent](ctx, c, "POST", agentPath(ns, id, "stop"), query, nil, 202, expectation{ns: ns, id: id})
 }
 
 type DeployFirstRequest struct {
@@ -93,6 +132,7 @@ type DeploymentReceipt struct {
 	ConfigurationGeneration int64  `json:"configurationGeneration"`
 }
 type Revision struct {
+	Harness                 *RevisionHarness    `json:"harness,omitempty"`
 	ID                      string              `json:"id"`
 	NamespaceID             string              `json:"namespaceId"`
 	AgentID                 string              `json:"agentId"`
@@ -102,7 +142,7 @@ type Revision struct {
 	Configuration           json.RawMessage     `json:"configuration,omitempty"`
 	ConfigurationReadError  json.RawMessage     `json:"configurationReadError,omitempty"`
 	CredentialSources       []CredentialBinding `json:"credentialSources,omitempty"`
-	Plugins                 json.RawMessage     `json:"plugins,omitempty"`
+	Plugins                 *SavedPlugins       `json:"plugins,omitempty"`
 	HarnessAuth             json.RawMessage     `json:"harnessAuth,omitempty"`
 	SecretBindings          json.RawMessage     `json:"secretBindings,omitempty"`
 	DeploymentStatus        string              `json:"deploymentStatus,omitempty"`
@@ -125,7 +165,7 @@ func (c *Client) DeployFirst(ctx context.Context, ns, id string, in DeployFirstR
 	if !in.valid() {
 		return nil, ErrInvalid
 	}
-	return object[DeploymentReceipt](ctx, c, "POST", agentPath(ns, id, "deploy-first"), nil, in, 202)
+	return resource[DeploymentReceipt](ctx, c, "POST", agentPath(ns, id, "deploy-first"), nil, in, 202, expectation{ns: ns, agent: id, config: in.ExpectedConfigurationID, generation: in.ExpectedGeneration})
 }
 func (c *Client) GetFirstDeploymentReceipt(ctx context.Context, ns, id string, in DeployFirstRequest) (*DeploymentReceipt, error) {
 	if !in.valid() {
@@ -145,16 +185,22 @@ func (c *Client) GetFirstDeploymentReceipt(ctx context.Context, ns, id string, i
 	p := agentPath(ns, id, "deploy-first", in.Key, in.ExpectedConfigurationID, strconv.FormatInt(in.ExpectedGeneration, 10))
 	var receipt *DeploymentReceipt
 	_, err := c.request(ctx, "GET", p, query, nil, 200, &receipt, true)
-	return receipt, err
+	if err != nil {
+		return nil, err
+	}
+	if receipt != nil && !receipt.valid(expectation{ns: ns, agent: id, config: in.ExpectedConfigurationID, generation: in.ExpectedGeneration}) {
+		return nil, ErrProtocol
+	}
+	return receipt, nil
 }
 func (c *Client) DeployAgent(ctx context.Context, ns, id string, in DeployRequest) (*Revision, error) {
-	return object[Revision](ctx, c, "POST", agentPath(ns, id, "deploy"), nil, in, 202)
+	return resource[Revision](ctx, c, "POST", agentPath(ns, id, "deploy"), nil, in, 202, expectation{ns: ns, agent: id})
 }
 func (c *Client) GetDeployment(ctx context.Context, ns, id, rev string) (*Deployment, error) {
-	return object[Deployment](ctx, c, "GET", agentPath(ns, id, "deployments", rev), nil, nil, 200)
+	return resource[Deployment](ctx, c, "GET", agentPath(ns, id, "deployments", rev), nil, nil, 200, expectation{ns: ns, agent: id, id: rev})
 }
 func (c *Client) ListRevisions(ctx context.Context, ns, id string, limit int, cursor string) (*RevisionPage, error) {
-	if limit < 0 || limit > 100 || len(cursor) > 32 {
+	if limit < 0 || limit > 100 || (cursor != "" && !revisionCursor.MatchString(cursor)) {
 		return nil, ErrInvalid
 	}
 	query := url.Values{}
@@ -169,11 +215,23 @@ func (c *Client) ListRevisions(ctx context.Context, ns, id string, limit int, cu
 	if err != nil {
 		return nil, err
 	}
-	page.NextCursor = meta.NextCursor
+	if len(meta.NextCursor) == 0 {
+		return nil, ErrProtocol
+	}
+	if string(meta.NextCursor) != "null" {
+		if json.Unmarshal(meta.NextCursor, &page.NextCursor) != nil || !revisionCursor.MatchString(page.NextCursor) {
+			return nil, ErrProtocol
+		}
+	}
+	for _, r := range page.Items {
+		if !r.valid(expectation{ns: ns, agent: id, revisionSummary: true}) {
+			return nil, ErrProtocol
+		}
+	}
 	return &page, nil
 }
 func (c *Client) GetRevision(ctx context.Context, ns, id, rev string) (*Revision, error) {
-	return object[Revision](ctx, c, "GET", agentPath(ns, id, "revisions", rev), nil, nil, 200)
+	return resource[Revision](ctx, c, "GET", agentPath(ns, id, "revisions", rev), nil, nil, 200, expectation{ns: ns, agent: id, id: rev, allowPartial: true})
 }
 
 type WorkspaceFile struct {
