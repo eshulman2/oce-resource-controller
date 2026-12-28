@@ -24,14 +24,26 @@ The controller records the remote ID, remote namespace, connection UID and endpo
 The manager polls every 30 seconds by default. Use the manager's `--poll-interval` flag or `OCEConnection.spec.pollInterval` to set a different positive duration. Changes to local declarations, referenced Secrets and ConfigMaps also trigger reconciliation. Check that `status.observedGeneration` matches `metadata.generation` when interpreting `Ready`.
 
 - **Static templates and sources.** Each destination takes a host, port, path and one `method`. A source can select a template at creation. A Secret-backed source owns its complete non-secret config, including an empty map. Rotate its material by changing the selected Secret. The controller tracks Secret UID, selected key and resource version, since OCE cannot read the value back. For metadata-only adoption, omit both `secretRef` and `config` and match any existing template link.
-- **Agent configuration.** Supply the complete non-secret native values under `configuration`. Put credential material in Secrets and select managed sources with `credentialSources` or `harnessCredentialSourceRef`. Keep raw credentials out of configurations, plugin policies and workspace files. A dedicated running agent needs a compatible harness login. Set `harnessCredentialSourceRef` to a ready credential-source declaration for that login. Leave `nativeAdmin` omitted in the initial sample. OCE exposes it only at creation and provides no readback for adoption or later changes.
+- **Agent configuration.** Supply the complete non-secret native values under `configuration`. Put credential material in Secrets and select managed sources with `credentialSources` or `harnessCredentialSourceRef`. Keep raw credentials out of configurations, plugin policies and workspace files. OCE accepts `nativeAdmin` only at creation and may generate protected gateway settings. This controller reports `Unsupported` for `nativeAdmin: true` before making any remote change to configure the agent.
+- **Harness login.** Both `embedded` and `dedicated` agents with `runtimeState: Running` require `harnessCredentialSourceRef` pointing to a ready declaration for a compatible OCE credential source. A missing reference reports `InvalidSpec`. The spec cannot establish that a host supports SSH runtime authentication from execution mode alone. A stopped declaration can omit this reference. If the existing draft already uses runtime authentication, the controller preserves that setting.
 - **Plugins.** An existing catalog entry goes under `plugins[].catalogID` with an explicit `enabled` value. For an already published archive the catalog ID is `occ-import:<digest>`. Obtain the actual ID from OCE. Policy accepts `approvers`, `driverPolicy`, `toolDefaults` and `tools`. `OcePluginRelease` and `pluginReleaseRef` report `Unsupported`. The operator does not host external plugin services.
 - **Workspace.** On a running agent, declare up to four distinct files named `AGENTS.md`, `SOUL.md`, `IDENTITY.md` and `USER.md`. For each name, choose either `inline` text or one `configMapKeyRef` into a local ConfigMap's `data`. Each file is limited to 16 KiB of UTF-8 and must contain no NUL characters. Removing a file from the spec stops management of that file and leaves its remote content in place.
 - **Runtime.** `Running` can cause a deployment or redeployment. The controller tracks the specific revision and waits for deployment success, the active revision and declared workspace readback. `Stopped` requests a guarded stop and waits for stopped intent, no active revision and a matching draft. Remove file declarations before requesting verifiable stopped state. Live workspace reads require an active runtime.
 
 ## Suspend and resume
 
-Set `spec.suspend: true` on an individual declaration to pause its remote writes, including deletion. Setting it on the connection pauses all resources that select that connection. Commit the pause to Git if Argo CD manages the resource. Wait for the current generation's `Suspended` condition on the affected declarations and let already admitted OCE operations settle before making Console changes.
+Set `spec.suspend: true` on an individual declaration to pause its remote writes, including deletion. Setting it on the connection pauses all resources that select that connection. Commit the pause to Git if Argo CD manages the resource. Wait until the `Ready` condition has status `False`, reason `Suspended` and an `observedGeneration` equal to that object's `metadata.generation`. For a connection-wide pause, confirm this on the connection **and every declaration that selects it**.
+
+For example, use the Kind guide's `kc` command and `jq` to check the sample connection. Repeat the check with each affected resource's kind and name. The check prints `true` and exits successfully once the controller acknowledges suspension.
+
+```sh
+kc -n oce-system get oceconnection example-connection -o json |
+  jq -e '.metadata.generation as $g | any(.status.conditions[]?;
+    .type == "Ready" and .status == "False" and
+    .reason == "Suspended" and .observedGeneration == $g)'
+```
+
+Suspension blocks new remote writes. An operation OCE already accepted can continue after the controller acknowledges the pause. Verify those operations have settled in OCE before making Console changes.
 
 When ready to resume, first update Git to reflect the intended final state, then clear suspension. The controller reconciles supported drift, so Console-only changes can be overwritten after resumption. To retain a pause through an Argo CD sync, retain the field in its source.
 
@@ -48,7 +60,8 @@ Deleting a declaration requests deletion of its managed remote object, including
 | `AccessDenied`, `SecretUnavailable` or `ObservationFailed` | Check key scope, Secret name and data key, network reachability and CA trust. |
 | `RemoteNotFound` | Check the pinned identity and scope using an administrator with full visibility. The controller retains ownership of a missing bound object. |
 | `AdmissionUnknown` or a stuck deployment | Inspect the recorded pending operation, exact remote IDs and OCE history. A create, stop or deploy may already have been accepted. Verify the outcome before any retry or status repair. |
+| `DeploymentSuperseded` | OCE completed the recorded deployment, but that revision is no longer selected. Inspect the active revision and deployment history with the OCE administrator. Confirm a stopped state before requesting another deployment. |
 | `ReplacementRequired` | Restore creation-time fields or plan an explicit replacement with the resource owner. |
-| `Unsupported` or `UnsupportedSharedConfiguration` | Review the [capability table](../README.md#what-the-controller-manages) and the desired fields. |
+| `Unsupported` or `UnsupportedSharedConfiguration` | Inspect the condition message. Unexpected credential bindings in the active revision can report `Unsupported` and leave the agent running. Check the draft, configuration and hosted plugin bindings, including any managed by a repository or driver. The controller does not repeatedly restart the agent to clear these bindings. See the [capability table](../README.md#what-the-controller-manages). |
 
 Avoid removing finalizers manually. This can strand remote resources or discard the only ownership record after an ambiguous request. Retain the declaration and investigate with the OCE administrator. Before uninstalling the manager, removing CRDs or deleting a local Kind cluster, account for every managed or adopted resource in OCE.
