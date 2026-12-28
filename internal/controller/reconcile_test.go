@@ -425,3 +425,22 @@ func TestDuplicateAdoptionCannotClaimOrDeletePeer(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAdoptExternalSourceWithUnmanagedTemplate(t *testing.T) {
+	c := source()
+	f := setup(t, c)
+	f.bootstrap()
+	remote := remoteSource()
+	remote["connectionTemplateId"] = "ctp_" + uuid
+	remote["config"] = map[string]string{"provider": "external"}
+	for range 2 {
+		f.expect("GET "+sourcePath, 200, remote)
+		f.run(c)
+		readyReason(t, c.Status, "Ready")
+	}
+	c.Spec.SecretRef = &api.KeyReference{Name: "access", Key: "key"}
+	f.save(c)
+	f.expect("GET "+sourcePath, 200, remote)
+	f.run(c)
+	readyReason(t, c.Status, "ReplacementRequired")
+}

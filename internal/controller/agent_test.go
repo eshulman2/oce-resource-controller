@@ -10,19 +10,34 @@ import (
 	"github.com/eshulman2/oce-resource-controller/internal/oce"
 	core "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 func agent() *api.OceAgent {
-	return &api.OceAgent{ObjectMeta: metadata("agent"), Spec: api.OceAgentSpec{ManagedSpec: managed(), NamespaceRef: api.LocalReference{Name: "ns"}, Name: "assistant", Configuration: runtime.RawExtension{Raw: []byte(`{"model":"a"}`)}, RuntimeState: api.RuntimeRunning, ExecutionMode: "dedicated"}}
+	return &api.OceAgent{ObjectMeta: metadata("agent"), Spec: api.OceAgentSpec{ManagedSpec: managed(), NamespaceRef: api.LocalReference{Name: "ns"}, Name: "assistant", Configuration: runtime.RawExtension{Raw: []byte(`{"model":"a"}`)}, RuntimeState: api.RuntimeRunning, ExecutionMode: "dedicated", HarnessCredentialSourceRef: &api.LocalReference{Name: "source"}}}
+}
+func harnessAuth() json.RawMessage {
+	return json.RawMessage(`{"method":"credential_source","sourceId":"` + sourceID + `"}`)
+}
+
+func setupAgent(t *testing.T, a *api.OceAgent, others ...client.Object) *fixture {
+	t.Helper()
+	c := source()
+	f := setup(t, append(others, c, a)...)
+	f.bootstrap()
+	f.expect("GET "+sourcePath, 200, remoteSource())
+	f.run(c)
+	readyReason(t, c.Status, "Ready")
+	return f
 }
 func remoteAgent() oce.Agent {
-	return oce.Agent{ID: agentID, NamespaceID: nsID, Name: "assistant", Status: "active", ConfigurationID: cfgID, ExecutionMode: "dedicated", DesiredRuntimeState: "stopped", HarnessAuth: json.RawMessage("null")}
+	return oce.Agent{ID: agentID, NamespaceID: nsID, Name: "assistant", Status: "active", ConfigurationID: cfgID, ExecutionMode: "dedicated", DesiredRuntimeState: "stopped", HarnessAuth: harnessAuth(), CredentialSources: []oce.CredentialBinding{{SourceID: sourceID}}}
 }
 func remoteConfig() oce.Configuration {
 	return oce.Configuration{ID: cfgID, NamespaceID: nsID, Kind: "agent", Generation: 1, Values: json.RawMessage(`{"model":"a"}`)}
 }
 func revision() oce.Revision {
-	return oce.Revision{AgentID: agentID, NamespaceID: nsID, ID: revID, Revision: 1, ConfigurationID: cfgID, ConfigurationGeneration: 1, Harness: &oce.RevisionHarness{ID: "h", Version: "1", Mode: "dedicated"}, Configuration: remoteConfig().Values, HarnessAuth: json.RawMessage(`{"method":"runtime"}`)}
+	return oce.Revision{AgentID: agentID, NamespaceID: nsID, ID: revID, Revision: 1, ConfigurationID: cfgID, ConfigurationGeneration: 1, Harness: &oce.RevisionHarness{ID: "h", Version: "1", Mode: "dedicated"}, Configuration: remoteConfig().Values, HarnessAuth: harnessAuth(), CredentialSources: []oce.CredentialBinding{{SourceID: sourceID}}}
 }
 func (f *fixture) readAgent(a oce.Agent) {
 	f.expect("GET "+agentPath, 200, a)
@@ -42,6 +57,10 @@ func (f *fixture) createAgent(a *api.OceAgent) {
 	f.expect("GET "+root+"/agents", 200, []any{})
 	f.expect("GET "+cfgPath, 200, remoteConfig())
 	f.expect("POST "+root+"/agents", 201, remoteAgent(), func(body map[string]any) {
+		auth, _ := body["harnessAuth"].(map[string]any)
+		if auth["method"] != "credential_source" || auth["sourceId"] != sourceID {
+			f.t.Error("agent cannot deploy without a bound source")
+		}
 		if body["expectedConfigurationGeneration"] != float64(1) || body["configurationId"] != cfgID || body["executionMode"] != "dedicated" {
 			f.t.Error("unguarded creation")
 		}
@@ -55,8 +74,7 @@ func TestPersistCreateAndResumeDeployment(t *testing.T) {
 	a := agent()
 	cm := &core.ConfigMap{ObjectMeta: metadata("docs"), Data: map[string]string{"text": "first"}}
 	a.Spec.WorkspaceFiles = []api.WorkspaceFile{{Name: "USER.md", ConfigMapKeyRef: &api.KeyReference{Name: "docs", Key: "text"}}}
-	f := setup(t, a, cm)
-	f.bootstrap()
+	f := setupAgent(t, a, cm)
 	f.createAgent(a)
 	remote := remoteAgent()
 	f.readAgent(remote)
@@ -118,8 +136,7 @@ func TestPersistCreateAndResumeDeployment(t *testing.T) {
 }
 func TestNoBlindConfigurationRetry(t *testing.T) {
 	a := agent()
-	f := setup(t, a)
-	f.bootstrap()
+	f := setupAgent(t, a)
 	f.expect("GET "+root+"/agents", 200, []any{})
 	f.expect("POST "+root+"/configurations", 500, nil)
 	f.run(a)
@@ -130,8 +147,7 @@ func TestAdoptionNeverMutatesSharedConfiguration(t *testing.T) {
 	a := agent()
 	a.Spec.AdoptID = agentID
 	a.Spec.Configuration.Raw = []byte(`{"model":"b"}`)
-	f := setup(t, a)
-	f.bootstrap()
+	f := setupAgent(t, a)
 	f.readAgent(remoteAgent())
 	f.run(a)
 	readyReason(t, a.Status, "UnsupportedSharedConfiguration")
@@ -140,8 +156,7 @@ func TestRejectInvalidWorkspaceAndPolicy(t *testing.T) {
 	a := agent()
 	cm := &core.ConfigMap{ObjectMeta: metadata("docs"), Data: map[string]string{"text": strings.Repeat("é", 8193)}}
 	a.Spec.WorkspaceFiles = []api.WorkspaceFile{{Name: "USER.md", ConfigMapKeyRef: &api.KeyReference{Name: "docs", Key: "text"}}}
-	f := setup(t, a, cm)
-	f.bootstrap()
+	f := setupAgent(t, a, cm)
 	f.run(a)
 	readyReason(t, a.Status, "InvalidSpec")
 	a.Spec.WorkspaceFiles = nil
@@ -152,8 +167,7 @@ func TestRejectInvalidWorkspaceAndPolicy(t *testing.T) {
 }
 func TestAgentDeleteWaitsForAbsence(t *testing.T) {
 	a := agent()
-	f := setup(t, a)
-	f.bootstrap()
+	f := setupAgent(t, a)
 	f.createAgent(a)
 	if err := f.Delete(context.Background(), a); err != nil {
 		t.Fatal(err)
@@ -209,8 +223,7 @@ func TestAgentCredentialBindingAndPluginPolicy(t *testing.T) {
 
 func TestOwnedConfigurationGeneration(t *testing.T) {
 	a := agent()
-	f := setup(t, a)
-	f.bootstrap()
+	f := setupAgent(t, a)
 	f.createAgent(a)
 	a.Spec.Configuration.Raw = []byte(`{"model":"b"}`)
 	f.save(a)
@@ -231,8 +244,7 @@ func TestOwnedConfigurationGeneration(t *testing.T) {
 
 func TestRecoverAdmissionAndWaitOnStaleStoppedRead(t *testing.T) {
 	a := agent()
-	f := setup(t, a)
-	f.bootstrap()
+	f := setupAgent(t, a)
 	f.createAgent(a)
 	f.readAgent(remoteAgent())
 	f.expect("GET "+agentPath+"/revisions?limit=1", 200, []any{})

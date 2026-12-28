@@ -3,7 +3,7 @@ package controller
 import (
 	"bytes"
 	"encoding/json"
-	"reflect"
+	"errors"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -122,8 +122,11 @@ func jsonEqual(a, b any) bool {
 	left, right := canonical(a), canonical(b)
 	return left != nil && bytes.Equal(left, right)
 }
-func (d agentInputs) matches(mode string, plugins oce.PluginSelections, sources []oce.CredentialBinding, auth json.RawMessage) bool {
-	if mode != d.draft.ExecutionMode || !slices.Equal(sources, *d.draft.CredentialSources) {
+func (d agentInputs) matchesDraft(a *oce.Agent) bool {
+	return slices.Equal(a.CredentialSources, *d.draft.CredentialSources) && d.matchesSettings(a.ExecutionMode, a.Plugins, a.HarnessAuth)
+}
+func (d agentInputs) matchesSettings(mode string, plugins oce.PluginSelections, auth json.RawMessage) bool {
+	if mode != d.draft.ExecutionMode {
 		return false
 	}
 	if (len(plugins) > 0 || len(*d.draft.Plugins) > 0) && !jsonEqual(plugins, d.draft.Plugins) {
@@ -137,19 +140,18 @@ func (d agentInputs) matches(mode string, plugins oce.PluginSelections, sources 
 	if len(auth) != 0 && json.Unmarshal(auth, &got) != nil {
 		return false
 	}
-	if expected.Method == "" && got.Method == "runtime" {
-		return true
-	}
-	return reflect.DeepEqual(expected, got)
+	return expected == got
 }
 func (s *session) workspace(files map[string]string) error {
 	st := s.status
 	for name, content := range files {
 		file, err := s.remote.GetWorkspaceFile(s.ctx, st.RemoteNamespaceID, st.RemoteID, name)
-		if err != nil {
+		// Called only after the exact agent, deployment and revision match.
+		// A file GET can return 404 for a document that PUT can create.
+		if err != nil && !errors.Is(err, oce.ErrNotFound) {
 			return err
 		}
-		if file.Content != content {
+		if file == nil || file.Content != content {
 			_, err = s.remote.PutWorkspaceFile(s.ctx, st.RemoteNamespaceID, st.RemoteID, name, content)
 			if err != nil {
 				return err
@@ -158,4 +160,56 @@ func (s *session) workspace(files map[string]string) error {
 		}
 	}
 	return nil
+}
+
+// OCE saves one snapshot per source ID, combining explicit bindings with
+// credentials selected by hosted plugin servers. Only direct bindings carry
+// environment names. Repository snapshots do not expose a source-ID mapping.
+func (d agentInputs) matchesRevision(rev *oce.Revision) (bool, error) {
+	if !emptyBindings(rev.SecretBindings) {
+		return false, problem("Unsupported", "The active revision contains unmanaged configuration credentials. Inspect its bindings before redeploying.")
+	}
+	var plugins oce.PluginSelections
+	if rev.Plugins != nil {
+		plugins = rev.Plugins.Plugins
+	}
+	if !d.matchesSettings(rev.Harness.Mode, plugins, rev.HarnessAuth) {
+		return false, nil
+	}
+	direct := make(map[string]string)
+	for _, binding := range *d.draft.CredentialSources {
+		direct[binding.SourceID] = binding.Environment
+	}
+	derived := map[string]bool{}
+	for id, selection := range plugins {
+		if !selection.Enabled || !strings.HasPrefix(id, "occ-import:") {
+			continue
+		}
+		var policy struct {
+			Servers map[string]struct {
+				SourceID string `json:"sourceId"`
+			} `json:"servers"`
+		}
+		if json.Unmarshal(selection.DriverPolicy, &policy) != nil {
+			continue
+		}
+		for _, server := range policy.Servers {
+			if server.SourceID != "" {
+				derived[server.SourceID] = true
+			}
+		}
+	}
+	for _, binding := range rev.CredentialSources {
+		if expected, ok := direct[binding.SourceID]; ok {
+			if expected != binding.Environment {
+				return false, nil
+			}
+			delete(direct, binding.SourceID)
+			continue
+		}
+		if !derived[binding.SourceID] || binding.Environment != "" {
+			return false, problem("Unsupported", "The active revision has a credential binding outside the draft and declared hosted plugins. Check repository and driver-managed sources.")
+		}
+	}
+	return len(direct) == 0, nil
 }

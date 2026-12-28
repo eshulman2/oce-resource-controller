@@ -34,16 +34,17 @@ type reconciler struct {
 // One session owns a single fresh Kubernetes observation and its remote client.
 type session struct {
 	*reconciler
-	ctx          context.Context
-	obj          client.Object
-	status       *api.ResourceStatus
-	managed      *api.ManagedSpec
-	namespaceRef string
-	conn         *api.OCEConnection
-	remote       *oce.Client
-	deleting     bool
-	checkpointed bool
-	pollAfter    time.Duration
+	ctx           context.Context
+	obj           client.Object
+	status        *api.ResourceStatus
+	managed       *api.ManagedSpec
+	namespaceRef  string
+	conn          *api.OCEConnection
+	remote        *oce.Client
+	deleting      bool
+	checkpointed  bool
+	checkpointErr error
+	pollAfter     time.Duration
 }
 
 type issue struct{ reason, message string }
@@ -102,6 +103,11 @@ func (r *reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	err := s.sync()
 	if s.remote != nil {
 		s.remote.CloseIdleConnections()
+	}
+	if s.checkpointErr != nil {
+		// A failed admission checkpoint has an unknown persistence outcome.
+		// Never persist the mutated in-memory intent a second time.
+		return ctrl.Result{}, s.checkpointErr
 	}
 	if s.deleting && err == nil {
 		controllerutil.RemoveFinalizer(obj, finalizer)
@@ -294,7 +300,8 @@ func (s *session) begin(op string) error {
 	s.checkpointed = true
 	s.status.PendingOperation = op
 	s.condition(observing)
-	return s.Status().Update(s.ctx, s.obj)
+	s.checkpointErr = s.Status().Update(s.ctx, s.obj)
+	return s.checkpointErr
 }
 func (s *session) admitted(err error) error {
 	if err != nil {

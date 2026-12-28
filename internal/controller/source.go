@@ -80,7 +80,10 @@ func (s *session) syncSource(spec api.OceCredentialSourceSpec) error {
 	if err != nil {
 		return err
 	}
-	if source.Name != spec.Name || source.ConnectionTemplateID != templateID {
+	// An ID-only reference owns no provider configuration or template link.
+	// Exact source identity and namespace are verified by GetCredentialSource.
+	metadataOnly := spec.AdoptID != "" && secret == nil && spec.Config == nil && spec.ConnectionTemplateRef == nil
+	if source.Name != spec.Name || !metadataOnly && source.ConnectionTemplateID != templateID {
 		return replacement
 	}
 	if source.Type != "static" && (secret != nil || spec.Config != nil) {

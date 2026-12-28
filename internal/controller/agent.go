@@ -13,6 +13,12 @@ func (s *session) syncAgent(spec api.OceAgentSpec) error {
 	if s.deleting {
 		return s.deleteAgent()
 	}
+	if spec.NativeAdmin != nil && *spec.NativeAdmin {
+		return problem("Unsupported", "Native admin generates protected gateway settings that this controller cannot preserve.")
+	}
+	if spec.RuntimeState == api.RuntimeRunning && spec.HarnessCredentialSourceRef == nil {
+		return problem("InvalidSpec", "Set harnessCredentialSourceRef for a running agent. This API profile cannot infer runtime authentication from the execution mode.")
+	}
 	st := s.status
 	ns := st.RemoteNamespaceID
 	want, err := s.agentInputs(spec)
@@ -78,7 +84,13 @@ func (s *session) syncAgent(spec api.OceAgentSpec) error {
 		if err := s.deployment(st.DesiredRevision); err != nil {
 			return err
 		}
-		return deploying
+		if a.DesiredRuntimeState != "stopped" || a.ActiveRevisionID != "" || spec.RuntimeState != api.RuntimeStopped {
+			return problem("DeploymentSuperseded", "The successful deployment is no longer selected. Inspect OCE and request a confirmed stop before redeploying.")
+		}
+		// A later, completed stop can satisfy the new desired state even if this
+		// controller never observed the admitted revision while it was running.
+		st.PendingOperation = ""
+		st.DesiredRevision = ""
 	}
 	adopting := st.RemoteID == ""
 	if adopting && a.ExecutionMode != want.draft.ExecutionMode {
@@ -96,7 +108,12 @@ func (s *session) syncAgent(spec api.OceAgentSpec) error {
 		return observing // Persist verified ownership before any mutation.
 	}
 	want.draft.ConfigurationID = st.ConfigurationID
-	drift := !want.matches(a.ExecutionMode, a.Plugins, a.CredentialSources, a.HarnessAuth)
+	// Runtime authentication is selected explicitly by the host operator.
+	// A stopped draft may preserve it, but omission never opts into runtime.
+	if spec.HarnessCredentialSourceRef == nil && jsonEqual(a.HarnessAuth, json.RawMessage(`{"method":"runtime"}`)) {
+		want.draft.HarnessAuth = a.HarnessAuth
+	}
+	drift := !want.matchesDraft(a)
 	if a.DesiredRuntimeState == "stopped" {
 		if a.ActiveRevisionID != "" {
 			return stopping
@@ -121,6 +138,10 @@ func (s *session) syncAgent(spec api.OceAgentSpec) error {
 	return s.running(a, want, drift || spec.RuntimeState == api.RuntimeStopped)
 }
 
+func emptyBindings(raw json.RawMessage) bool {
+	return len(raw) == 0 || jsonEqual(raw, json.RawMessage(`{}`))
+}
+
 func (s *session) configuration(spec api.OceAgentSpec, a *oce.Agent) error {
 	st := s.status
 	cfg, err := s.remote.GetConfiguration(s.ctx, st.RemoteNamespaceID, st.ConfigurationID)
@@ -128,11 +149,11 @@ func (s *session) configuration(spec api.OceAgentSpec, a *oce.Agent) error {
 		return err
 	}
 	st.ConfigurationGeneration = cfg.Generation
-	if jsonEqual(cfg.Values, json.RawMessage(spec.Configuration.Raw)) {
+	if jsonEqual(cfg.Values, json.RawMessage(spec.Configuration.Raw)) && emptyBindings(cfg.SecretBindings) {
 		return nil
 	}
 	if !st.ConfigurationOwned {
-		return problem("UnsupportedSharedConfiguration", "The adopted agent uses an external configuration. Match its values or create a separate managed agent.")
+		return problem("UnsupportedSharedConfiguration", "The adopted agent uses an external configuration. Match its values and remove external secret bindings separately, or create a managed agent.")
 	}
 	if a != nil {
 		if a.DesiredRuntimeState == "running" {
@@ -151,7 +172,7 @@ func (s *session) configuration(spec api.OceAgentSpec, a *oce.Agent) error {
 			return stopping
 		}
 	}
-	updated, err := s.remote.UpdateConfiguration(s.ctx, st.RemoteNamespaceID, cfg.ID, oce.UpdateConfigurationRequest{ExpectedGeneration: cfg.Generation, Values: spec.Configuration.Raw})
+	updated, err := s.remote.UpdateConfiguration(s.ctx, st.RemoteNamespaceID, cfg.ID, oce.UpdateConfigurationRequest{ExpectedGeneration: cfg.Generation, Values: spec.Configuration.Raw, SecretBindings: json.RawMessage(`{}`)})
 	if err != nil {
 		return err
 	}

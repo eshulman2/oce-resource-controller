@@ -126,11 +126,11 @@ func (s *session) running(a *oce.Agent, want agentInputs, stop bool) error {
 	if len(rev.ConfigurationReadError) > 0 || rev.Harness == nil {
 		return problem("IncompleteRevision", "Restore access to the deployed revision before comparing it.")
 	}
-	var plugins oce.PluginSelections
-	if rev.Plugins != nil {
-		plugins = rev.Plugins.Plugins
+	matches, err := want.matchesRevision(rev)
+	if err != nil {
+		return err
 	}
-	if rev.ConfigurationID != st.ConfigurationID || rev.ConfigurationGeneration != st.ConfigurationGeneration || !want.matches(rev.Harness.Mode, plugins, rev.CredentialSources, rev.HarnessAuth) {
+	if rev.ConfigurationID != st.ConfigurationID || rev.ConfigurationGeneration != st.ConfigurationGeneration || !matches {
 		return s.stop(a.ActiveRevisionID)
 	}
 	return s.workspace(want.files)
