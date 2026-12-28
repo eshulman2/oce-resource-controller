@@ -37,7 +37,7 @@ The manager reads Secrets and ConfigMaps throughout its watched namespace. Use a
 
 Use an API key issued for the intended OCE origin with the permissions required for the chosen resources. Static template administration requires an installation-level grant. In the examples, `oce-api-key` holds the controller's OCE API key, while `example-service-credential` holds different material to send to a managed credential source. Provision them through your secret manager or the commands below.
 
-The optional `example-ceiling-admin` connection references a separate `oce-ceiling-api-key` Secret with data key `api-key`. Supply an installation-scoped service key with Installation `administer` only if managing the ceiling. Configure the same OCE origin and any private CA on both connections. Each connection also needs access to the namespace list used by its readiness probe.
+The optional `example-ceiling-admin` connection references a separate `oce-ceiling-api-key` Secret with data key `api-key`. Supply an installation-scoped service key with Installation `administer` only if managing the ceiling. Configure the same OCE origin and any private CA on both connections. For a namespace-scoped key, set `OCEConnection.spec.probeNamespaceID` to an existing namespace the key can read. Readiness then calls `GET /namespaces/{id}` and needs no namespace-list or installation-administrator grant. When this field is omitted, readiness still calls `GET /namespaces`. The probe does not grant access to other resource operations.
 
 If your local `API_KEY_FILE` contains just the printable API key with no trailing newline, create the first Secret directly.
 
@@ -96,7 +96,7 @@ Review the optional agent fields before resuming. To leave network additions or 
 
 To manage the installation ceiling, replace the illustrative `ins_…` ID with the verified installation ID. Preserve every delegated rule that should remain in OCE. The sample's single rule would replace the entire existing ceiling. Resume the admin connection, then the reviewed ceiling, and wait for Ready before requesting an agent addition that depends on it. Leave both suspended if the ceiling is managed elsewhere.
 
-Resume the agent's connection, then the namespace, template, credential sources and agent, as needed. A Ready connection verifies authentication and namespace-list access. Each resumed declaration can make changes in OCE. Check its observed generation and Ready condition before proceeding.
+Resume the agent's connection, then the namespace, template, credential sources and agent, as needed. A Ready connection verifies authentication and access to its configured namespace probe, or the namespace list when `probeNamespaceID` is omitted. Each resumed declaration can make changes in OCE. Check its observed generation and Ready condition before proceeding.
 
 ```sh
 kc -n oce-system get oceconnection example-connection -o yaml

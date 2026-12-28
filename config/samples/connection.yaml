@@ -9,3 +9,5 @@ spec:
     name: oce-api-key
     key: api-key
   # For private PKI, add caSecretRef: {name: oce-ca, key: ca.crt}
+  # For a namespace-scoped key, select a readable existing OCE namespace:
+  # probeNamespaceID: ns_12345678-1234-4abc-8def-123456789abc

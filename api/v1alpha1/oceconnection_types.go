@@ -13,6 +13,11 @@ type OCEConnectionSpec struct {
 	APIKeySecretRef KeyReference `json:"apiKeySecretRef"`
 	// CASecretRef selects PEM trust roots for servers with a private CA.
 	CASecretRef *KeyReference `json:"caSecretRef,omitempty"`
+	// ProbeNamespaceID selects an existing OCE namespace for the readiness probe.
+	// When omitted, readiness probes the installation-wide namespace list.
+	// This selects only the probe; API key grants still authorize each operation.
+	// +kubebuilder:validation:Pattern=`^ns_[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$`
+	ProbeNamespaceID string `json:"probeNamespaceID,omitempty"`
 	// Suspend pauses remote writes by every resource using this connection.
 	Suspend bool `json:"suspend,omitempty"`
 	// PollInterval overrides the manager's fixed remote polling interval.

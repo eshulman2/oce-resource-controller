@@ -15,6 +15,10 @@ The core profile comes from OCE CLI source revision `05d11db76c6584d3ea3a91fdd23
 
 The client can list visible agents, sources, usable templates, presets and service accounts. OCE filters several lists by authorization. An empty list cannot establish that deletion would have no dependents. There is no general configuration inventory or complete reverse dependency query. Callers must verify ownership, visibility and deletion safety before issuing DELETE. HTTP 403 means access was denied. A 404 may also hide a resource outside the caller's scope.
 
+## Connection readiness
+
+Set `OCEConnection.spec.probeNamespaceID` when using a namespace-scoped service key. The controller uses the existing `GET /namespaces/{id}` operation and validates the returned namespace identity. Without the field, it uses `GET /namespaces` as before. A failed namespace probe remains a readiness failure; the controller does not retry through installation-wide listing. This option changes the probe only, not the key's permissions or the targets of managed declarations.
+
 ## Network policy
 
 The networking contracts were audited at OCE `392ee3a749` and matched in the relevant files at `826c587`. The original core baseline lacks the installation ceiling administration endpoints. It also has older policy-view and preview shapes. Use a server supporting the audited network profile to manage these fields.
