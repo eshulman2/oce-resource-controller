@@ -274,6 +274,11 @@ spec:
                       description: Policy holds the selected OCE plugin's tool policy.
                       type: object
                       x-kubernetes-preserve-unknown-fields: true
+                    releaseSha256:
+                      description: ReleaseSHA256 pins a versioned occ-plugin catalog
+                        selection to its reviewed release.
+                      pattern: ^[a-f0-9]{64}$
+                      type: string
                   required:
                   - enabled
                   type: object

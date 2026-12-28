@@ -34,6 +34,9 @@ type AgentPlugin struct {
 	CatalogID        string          `json:"catalogID,omitempty"`
 	PluginReleaseRef *LocalReference `json:"pluginReleaseRef,omitempty"`
 	Enabled          bool            `json:"enabled"`
+	// ReleaseSHA256 pins a versioned occ-plugin catalog selection to its reviewed release.
+	// +kubebuilder:validation:Pattern=`^[a-f0-9]{64}$`
+	ReleaseSHA256 string `json:"releaseSha256,omitempty"`
 	// Policy holds the selected OCE plugin's tool policy.
 	// +kubebuilder:pruning:PreserveUnknownFields
 	// +kubebuilder:validation:Type=object

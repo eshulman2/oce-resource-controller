@@ -46,3 +46,13 @@ A dedicated kind cluster on Kubernetes 1.34.0 accepted all seven CRDs and the re
 The six remote namespace/source/Agent declarations remained Suspended with no adopted remote identity. Both declared jobs were disabled. A before/after read confirmed the running remote CVE Agent was unchanged. The committed example contains placeholder resource IDs and a reserved origin; the live snapshot and credentials stayed outside Git.
 
 This trial proves live connection readiness and local schema/application behavior. It does not prove CVE execution through the controller. The installed OCE automation API still returned HTTP 401 requiring a human session, and the controller's old imported-plugin profile does not manage the running Agent's newer catalog IDs and release pins. The example documents both prerequisites before resumption.
+
+## Versioned plugin selections and live adoption (2026-12-28)
+
+Regression tests first reproduced rejection of current `occ-plugin` IDs, lost release pins, and false drift for idle MCP accounts. The fix passed `go test ./... -count=1`, `go vet ./...`, and `go test -race ./internal/controller ./internal/oce -count=1`, including schema validation and rendered examples. Independent read-only review found an overly narrow package-name check; it was corrected before these final checks and the image build.
+
+The rootless Podman image `localhost/oce-resource-controller:managed-plugin-pins` (`d3cbb273ba3f598283cb7158a21876ff3fdd959f98ff61141dc4b3eaf3b5fe9c`) ran in the same dedicated kind cluster. The updated CRD accepted both explicit release pins. The controller adopted the existing namespace, four credential sources and CVE Agent. At the current CR generation, the Agent reached `Ready=True` and `NetworkPolicyEnforced=True`. Independent OCE reads confirmed both requested pins in the saved draft and active revision.
+
+The Agent's data and active revision remained unchanged: the controller recognized the matching deployment rather than restarting it. The default kubeconfig remained byte-identical. This proves live adoption and comparison of installed skills-only plugins; managed MCP bindings have controller/HTTPS fixture coverage but were not exercised against a live MCP server in this trial.
+
+The trial omitted `spec.automations`, leaving existing native jobs unmanaged. The full example still declares disabled jobs and requires the OCE service-key authorization fix before their reconciliation can succeed. See the [plugin API profile](api-compatibility.md#plugin-selections) for the supported selection shapes.
