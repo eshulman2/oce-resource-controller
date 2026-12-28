@@ -64,6 +64,8 @@ func TestAdmission(t *testing.T) {
 		{"relative binary", "oceagents", agent + `,"networkPolicy":{"additions":[` + strings.Replace(rule, "/usr", "usr", 1) + `]}`, false},
 		{"invalid host", "oceagents", agent + `,"networkPolicy":{"additions":[` + strings.Replace(rule, "docs.", "https://", 1) + `]}`, false},
 		{"bad port", "oceagents", agent + `,"networkPolicy":{"additions":[` + strings.Replace(rule, "443", "0", 1) + `]}`, false},
+		{"opaque job ID", "oceagents", agent + `,"automations":[` + strings.Replace(job, `"name"`, `"adoptID":"job:1 native","name"`, 1) + `]`, true},
+		{"traversal job ID", "oceagents", agent + `,"automations":[` + strings.Replace(job, `"name"`, `"adoptID":"..","name"`, 1) + `]`, false},
 		{"duplicate jobs", "oceagents", agent + `,"automations":[` + job + "," + job + `]`, false},
 		{"explicit enabled", "oceagents", agent + `,"automations":[` + strings.Replace(job, `"enabled":false,`, "", 1) + `]`, false},
 		{"invalid interval", "oceagents", agent + `,"automations":[` + strings.Replace(job, "1000", "9007199254740992", 1) + `]`, false},

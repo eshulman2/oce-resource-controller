@@ -55,8 +55,11 @@ spec:
                       description: AdoptID selects a specific existing job. Matching
                         names alone do not establish ownership.
                       maxLength: 200
-                      pattern: ^[A-Za-z0-9][A-Za-z0-9._~-]*$
+                      pattern: ^[^/\\%\x00-\x1f\x7f]+$
                       type: string
+                      x-kubernetes-validations:
+                      - message: job ID must be a safe path segment
+                        rule: self != '.' && self != '..'
                     enabled:
                       type: boolean
                     name:
@@ -240,6 +243,10 @@ spec:
                     x-kubernetes-list-map-keys:
                     - id
                     x-kubernetes-list-type: map
+                  editingEnabled:
+                    description: EditingEnabled explicitly manages the administrative
+                      gate. Omit it to leave the gate unchanged.
+                    type: boolean
                 required:
                 - additions
                 type: object

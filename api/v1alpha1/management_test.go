@@ -28,3 +28,16 @@ func TestOptionalManagementRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+func TestEditingGateTriState(t *testing.T) {
+	for _, raw := range []string{`{"additions":[]}`, `{"editingEnabled":false,"additions":[]}`, `{"editingEnabled":true,"additions":[]}`} {
+		var p AgentNetworkPolicy
+		if err := json.Unmarshal([]byte(raw), &p); err != nil {
+			t.Fatal(err)
+		}
+		saved, err := json.Marshal(p.DeepCopy())
+		if err != nil || string(saved) != raw {
+			t.Errorf("got %s, want %s, err %v", saved, raw, err)
+		}
+	}
+}

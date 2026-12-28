@@ -33,6 +33,8 @@ type NetworkGrant struct {
 
 // AgentNetworkPolicy manages the complete list of additions. An empty array clears them.
 type AgentNetworkPolicy struct {
+	// EditingEnabled explicitly manages the administrative gate. Omit it to leave the gate unchanged.
+	EditingEnabled *bool `json:"editingEnabled,omitempty"`
 	// +listType=map
 	// +listMapKey=id
 	// +kubebuilder:validation:MaxItems=16384

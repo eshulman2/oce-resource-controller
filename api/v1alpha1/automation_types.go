@@ -26,7 +26,8 @@ type Automation struct {
 	Name string `json:"name"`
 	// AdoptID selects a specific existing job. Matching names alone do not establish ownership.
 	// +kubebuilder:validation:MaxLength=200
-	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9][A-Za-z0-9._~-]*$`
+	// +kubebuilder:validation:Pattern=`^[^/\\%\x00-\x1f\x7f]+$`
+	// +kubebuilder:validation:XValidation:rule="self != '.' && self != '..'",message="job ID must be a safe path segment"
 	AdoptID  string             `json:"adoptID,omitempty"`
 	Enabled  bool               `json:"enabled"`
 	Schedule AutomationSchedule `json:"schedule"`
