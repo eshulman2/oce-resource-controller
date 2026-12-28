@@ -45,6 +45,8 @@ type session struct {
 	checkpointed  bool
 	checkpointErr error
 	pollAfter     time.Duration
+	policyProof   string
+	policyStopped bool
 }
 
 type issue struct{ reason, message string }
@@ -66,6 +68,8 @@ func fields(o client.Object) (*api.ResourceStatus, *api.ManagedSpec, string) {
 	switch v := o.(type) {
 	case *api.OCEConnection:
 		return &v.Status, nil, ""
+	case *api.OceNetworkPolicyCeiling:
+		return &v.Status, &v.Spec.ManagedSpec, ""
 	case *api.OceNamespace:
 		return &v.Status, &v.Spec.ManagedSpec, ""
 	case *api.OceConnectionTemplate:
@@ -123,6 +127,7 @@ func (r *reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 }
 
 func (s *session) condition(err error) {
+	s.networkCondition()
 	condition := metav1.Condition{Type: "Ready", Status: metav1.ConditionTrue, Reason: "Ready", Message: "The declared state matches the remote observation.", ObservedGeneration: s.obj.GetGeneration()}
 	if s.managed == nil {
 		condition.Message = "Authenticated namespace listing succeeded. Server revision is unverified."
@@ -166,6 +171,9 @@ func (s *session) get(name string, o client.Object) error {
 }
 
 func (s *session) sync() error {
+	if _, ceiling := s.obj.(*api.OceNetworkPolicyCeiling); ceiling && s.deleting {
+		return problem("DeletionBlocked", "The installation ceiling cannot be deleted. Removing this declaration would leave it unmanaged.")
+	}
 	if s.deleting && s.managed != nil && s.status.RemoteID == "" && !s.status.ConfigurationOwned && s.status.PendingOperation == "" {
 		// A never-bound declaration has no remote cleanup to perform.
 		return s.checkDependents()
@@ -248,6 +256,8 @@ func (s *session) sync() error {
 	case *api.OCEConnection:
 		_, err := s.remote.ListNamespaces(s.ctx)
 		return err
+	case *api.OceNetworkPolicyCeiling:
+		return s.syncCeiling(o.Spec)
 	case *api.OceNamespace:
 		return s.syncNamespace(o.Spec)
 	case *api.OceConnectionTemplate:
@@ -297,21 +307,28 @@ func (s *session) connect() error {
 // Checkpoint before POST. A crash, transport error or malformed success leaves
 // durable intent, so a later reconcile cannot blindly repeat the operation.
 func (s *session) begin(op string) error {
-	s.checkpointed = true
 	s.status.PendingOperation = op
+	return s.checkpoint()
+}
+func (s *session) checkpoint() error {
+	s.checkpointed = true
 	s.condition(observing)
 	s.checkpointErr = s.Status().Update(s.ctx, s.obj)
 	return s.checkpointErr
 }
 func (s *session) admitted(err error) error {
-	if err != nil {
-		var httpErr *oce.HTTPError
-		if !errors.As(err, &httpErr) || httpErr.Status < 400 || httpErr.Status >= 500 || httpErr.Status == 408 {
-			return unknown
-		}
+	if uncertainAdmission(err) {
+		return unknown
 	}
 	s.status.PendingOperation = ""
 	return err
+}
+func uncertainAdmission(err error) bool {
+	if err == nil || err == oce.ErrInvalid {
+		return false
+	}
+	var e *oce.HTTPError
+	return !errors.As(err, &e) || e.Code == "UNKNOWN_OUTCOME" || e.Status < 400 || e.Status >= 500 || e.Status == 408
 }
 func (s *session) id() string {
 	if s.status.RemoteID != "" {
