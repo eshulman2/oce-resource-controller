@@ -80,14 +80,18 @@ func (s *session) reference(name string, o client.Object) (string, error) {
 	return st.RemoteID, nil
 }
 
+func (s *session) ownershipReader() client.Reader {
+	if s.direct != nil {
+		return s.direct
+	}
+	return s.Client
+}
+
 // The controller processes one object of a given kind at a time. A direct
 // list avoids missing the previous reconcile's claim while its cache catches
 // up. OCE exposes no cross-installation ownership or reservation primitive.
 func (s *session) checkOwnership() error {
-	reader := s.direct
-	if reader == nil {
-		reader = s.Client
-	}
+	reader := s.ownershipReader()
 	for _, kind := range kinds {
 		if reflect.TypeOf(kind.obj) != reflect.TypeOf(s.obj) {
 			continue
@@ -122,7 +126,7 @@ func (s *session) checkDependents() error {
 			if reflect.TypeOf(dep) != reflect.TypeOf(s.obj) {
 				continue
 			}
-			items, err := consumers(s.ctx, s.Client, k, s.obj)
+			items, err := consumers(s.ctx, s.ownershipReader(), k, s.obj)
 			if err != nil || len(items) > 0 {
 				return problem("DeletionBlocked", "Remove dependent declarations and verify list permissions before deleting this resource.")
 			}
@@ -154,12 +158,15 @@ func references(o, dep client.Object) bool {
 		return false
 	}
 	name := dep.GetName()
-	_, m, ns := fields(o)
-	switch dep.(type) {
+	st, m, ns := fields(o)
+	// A rejected spec move does not release the old target. Protect claims
+	// and in-flight admissions until the declaration completes cleanup.
+	bound := st.RemoteID != "" || st.ConfigurationOwned || st.PendingOperation != ""
+	switch target := dep.(type) {
 	case *api.OCEConnection:
-		return m != nil && m.ConnectionRef.Name == name
+		return m != nil && (m.ConnectionRef.Name == name || bound && st.ConnectionUID != "" && st.ConnectionUID == target.UID)
 	case *api.OceNamespace:
-		return ns == name
+		return ns == name || bound && st.RemoteNamespaceID != "" && st.RemoteNamespaceID == target.Status.RemoteID && st.ConnectionUID == target.Status.ConnectionUID
 	}
 	switch v := o.(type) {
 	case *api.OCEConnection:

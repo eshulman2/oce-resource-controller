@@ -91,6 +91,8 @@ func (s *session) syncSource(spec api.OceCredentialSourceSpec) error {
 	}
 	adopting := st.RemoteID == ""
 	st.RemoteID = source.ID
+	st.SourceType = source.Type
+	st.HasConnectionTemplate = source.ConnectionTemplateID != ""
 	if source.State != "ready" {
 		return observing
 	}

@@ -15,7 +15,9 @@ type OceCredentialSourceSpec struct {
 	SecretRef             *KeyReference   `json:"secretRef,omitempty"`
 	ConnectionTemplateRef *LocalReference `json:"connectionTemplateRef,omitempty"`
 	// Config holds non-secret provider settings.
-	Config map[string]string `json:"config,omitempty"`
+	// For adopted sources, omit config to preserve settings or use {} to clear them.
+	// +optional
+	Config map[string]string `json:"config,omitzero"`
 }
 
 // +kubebuilder:object:root=true

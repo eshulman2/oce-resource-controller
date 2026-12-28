@@ -56,6 +56,10 @@ type ResourceStatus struct {
 	DeletionSecretUID             types.UID `json:"deletionSecretUID,omitempty"`
 	DeletionSecretResourceVersion string    `json:"deletionSecretResourceVersion,omitempty"`
 	DeletionSecretKey             string    `json:"deletionSecretKey,omitempty"`
+	// SourceType and HasConnectionTemplate describe the observed credential
+	// source, including externally managed template links on adopted sources.
+	SourceType            string `json:"sourceType,omitempty"`
+	HasConnectionTemplate bool   `json:"hasConnectionTemplate,omitempty"`
 	// ObservedSecretKey is the selected Kubernetes data key, never its value.
 	ObservedSecretKey string `json:"observedSecretKey,omitempty"`
 	// Secret metadata identifies which version supplied write-only credential material.

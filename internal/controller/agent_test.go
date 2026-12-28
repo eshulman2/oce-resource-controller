@@ -196,7 +196,10 @@ func TestAgentCredentialBindingAndPluginPolicy(t *testing.T) {
 	a := agent()
 	a.Spec.HarnessCredentialSourceRef = &api.LocalReference{Name: c.Name}
 	a.Spec.CredentialSources = []api.AgentCredentialSource{{SourceRef: api.LocalReference{Name: c.Name}}}
-	a.Spec.Plugins = []api.AgentPlugin{{CatalogID: "occ-import:" + strings.Repeat("a", 64), Enabled: true, Policy: &runtime.RawExtension{Raw: []byte(`{"driverPolicy":{"servers":{"repo":{"tools":["read"]}}},"tools":{"read":{"enabled":true}}}`)}}}
+	digest := strings.Repeat("a", 64)
+	id := "occ-import:" + digest
+	policy := `{"driverPolicy":{"releaseSha256":"` + digest + `","servers":{"repo":{"sourceId":"cs_11234567-0123-4123-8123-0123456789ab","toolNames":["read"]}}}}`
+	a.Spec.Plugins = []api.AgentPlugin{{CatalogID: id, Enabled: true, Policy: &runtime.RawExtension{Raw: []byte(policy)}}}
 	f := setup(t, c, a)
 	f.bootstrap()
 	f.expect("GET "+sourcePath, 200, remoteSource())
@@ -207,9 +210,14 @@ func TestAgentCredentialBindingAndPluginPolicy(t *testing.T) {
 	f.expect("GET "+root+"/agents", 200, []any{})
 	f.expect("GET "+cfgPath, 200, remoteConfig())
 	f.expect("POST "+root+"/agents", 201, remoteAgent(), func(b map[string]any) {
-		p, _ := json.Marshal(b["plugins"])
-		if !strings.Contains(string(p), `"driverPolicy":{"servers":{"repo":{"tools":["read"]}}}`) || strings.Contains(string(p), "releaseSha256") {
-			t.Error("invalid plugin policy")
+		plugins, _ := b["plugins"].(map[string]any)
+		selection, _ := plugins[id].(map[string]any)
+		driver, _ := selection["driverPolicy"].(map[string]any)
+		servers, _ := driver["servers"].(map[string]any)
+		repo, _ := servers["repo"].(map[string]any)
+		tools, _ := json.Marshal(repo["toolNames"])
+		if driver["releaseSha256"] != digest || selection["releaseSha256"] != nil || repo["sourceId"] != "cs_11234567-0123-4123-8123-0123456789ab" || string(tools) != `["read"]` {
+			t.Error("invalid hosted plugin policy")
 		}
 		for _, field := range []string{"credentialSources", "harnessAuth"} {
 			data, _ := json.Marshal(b[field])

@@ -19,6 +19,8 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"k8s.io/apimachinery/pkg/util/yaml"
 	celconfig "k8s.io/apiserver/pkg/apis/cel"
+
+	api "github.com/eshulman2/oce-resource-controller/api/v1alpha1"
 )
 
 func render(t *testing.T, path string) []unstructured.Unstructured {
@@ -97,5 +99,53 @@ func TestSamplesMatchInstalledSchema(t *testing.T) {
 				t.Fatal(errs)
 			}
 		})
+	}
+}
+
+func TestSampleCredentialProjections(t *testing.T) {
+	var agent api.OceAgent
+	sources := map[string]api.OceCredentialSource{}
+	for _, obj := range render(t, "samples") {
+		switch obj.GetKind() {
+		case "OceAgent":
+			if err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj.Object, &agent); err != nil {
+				t.Fatal(err)
+			}
+		case "OceCredentialSource":
+			var source api.OceCredentialSource
+			if err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj.Object, &source); err != nil {
+				t.Fatal(err)
+			}
+			sources[source.Name] = source
+		}
+	}
+	if agent.Spec.HarnessCredentialSourceRef == nil {
+		t.Fatal("sample agent has no model login")
+	}
+	model := agent.Spec.HarnessCredentialSourceRef.Name
+	if _, ok := sources[model]; !ok {
+		t.Fatal("sample has no declaration for the model login")
+	}
+	direct := false
+	for _, binding := range agent.Spec.CredentialSources {
+		source, ok := sources[binding.SourceRef.Name]
+		if !ok {
+			t.Fatalf("missing sample source %s", binding.SourceRef.Name)
+		}
+		if source.Name == model {
+			if binding.Environment != "" {
+				t.Error("model login must not specify an environment variable")
+			}
+			continue
+		}
+		if source.Spec.ConnectionTemplateRef != nil {
+			direct = true
+			if binding.Environment != "EXAMPLE_SERVICE_KEY" {
+				t.Error("template-backed sample needs an allowed environment variable")
+			}
+		}
+	}
+	if !direct {
+		t.Fatal("sample has no direct template-backed binding")
 	}
 }

@@ -236,7 +236,7 @@ func (s *session) sync() error {
 		}
 	}
 	if _, ok := s.obj.(*api.OcePluginRelease); ok {
-		return problem("Unsupported", "This API cannot observe or remove published plugins. Select an existing catalogID on the agent.")
+		return problem("Unsupported", "This API cannot observe or remove published plugins. Select a published occ-import ID pinned by its digest on the agent.")
 	}
 	if err := s.connect(); err != nil {
 		return err

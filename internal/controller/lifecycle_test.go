@@ -64,7 +64,8 @@ func TestStoppedDraftPreservesRuntimeBinding(t *testing.T) {
 	a.Spec.RuntimeState = api.RuntimeStopped
 	a.Spec.ExecutionMode = "embedded"
 	a.Spec.AdoptID = agentID
-	a.Spec.Plugins = []api.AgentPlugin{{CatalogID: "tools", Enabled: true}}
+	id := "occ-import:" + strings.Repeat("a", 64)
+	a.Spec.Plugins = []api.AgentPlugin{{CatalogID: id, Enabled: true}}
 	f := setupAgent(t, a)
 	remote := remoteAgent()
 	remote.ExecutionMode = "embedded"
@@ -73,7 +74,7 @@ func TestStoppedDraftPreservesRuntimeBinding(t *testing.T) {
 	f.readAgent(remote)
 	f.run(a)
 	f.readAgent(remote)
-	remote.Plugins = oce.PluginSelections{"tools": {Enabled: true}}
+	remote.Plugins = oce.PluginSelections{id: {Enabled: true}}
 	f.expect("PATCH "+agentPath, 200, remote, func(body map[string]any) {
 		if auth, found := body["harnessAuth"]; found {
 			m, _ := auth.(map[string]any)

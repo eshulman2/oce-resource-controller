@@ -48,7 +48,7 @@ func (s *session) agentInputs(spec api.OceAgentSpec) (agentInputs, error) {
 	plugins := oce.PluginSelections{}
 	for _, p := range spec.Plugins {
 		if p.PluginReleaseRef != nil {
-			return want, problem("Unsupported", "Select an existing catalogID. This API cannot verify a plugin release reference.")
+			return want, problem("Unsupported", "Select a published occ-import ID pinned by its digest. This API cannot verify a plugin release reference.")
 		}
 		if _, dup := plugins[p.CatalogID]; dup || p.CatalogID == "" {
 			return want, oce.ErrInvalid
@@ -74,26 +74,14 @@ func (s *session) agentInputs(spec api.OceAgentSpec) (agentInputs, error) {
 				}
 			}
 		}
+		if err := validatePlugin(p.CatalogID, selection); err != nil {
+			return want, err
+		}
 		plugins[p.CatalogID] = selection
 	}
-	bindings := []oce.CredentialBinding{}
-	for _, binding := range spec.CredentialSources {
-		id, err := s.reference(binding.SourceRef.Name, &api.OceCredentialSource{})
-		if err != nil {
-			return want, err
-		}
-		bindings = append(bindings, oce.CredentialBinding{SourceID: id, Environment: binding.Environment})
-	}
-	auth := json.RawMessage("null")
-	if ref := spec.HarnessCredentialSourceRef; ref != nil {
-		id, err := s.reference(ref.Name, &api.OceCredentialSource{})
-		if err != nil {
-			return want, err
-		}
-		if !slices.ContainsFunc(bindings, func(b oce.CredentialBinding) bool { return b.SourceID == id }) {
-			bindings = append(bindings, oce.CredentialBinding{SourceID: id})
-		}
-		auth, _ = json.Marshal(map[string]string{"method": "credential_source", "sourceId": id})
+	bindings, auth, err := s.credentialBindings(spec)
+	if err != nil {
+		return want, err
 	}
 	mode := spec.ExecutionMode
 	if mode == "" {
@@ -185,11 +173,7 @@ func (d agentInputs) matchesRevision(rev *oce.Revision) (bool, error) {
 		if !selection.Enabled || !strings.HasPrefix(id, "occ-import:") {
 			continue
 		}
-		var policy struct {
-			Servers map[string]struct {
-				SourceID string `json:"sourceId"`
-			} `json:"servers"`
-		}
+		var policy importedPolicy
 		if json.Unmarshal(selection.DriverPolicy, &policy) != nil {
 			continue
 		}

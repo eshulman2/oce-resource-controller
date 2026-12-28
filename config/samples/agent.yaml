@@ -18,6 +18,7 @@ spec:
   credentialSources:
     - sourceRef:
         name: example-service-key
+      environment: EXAMPLE_SERVICE_KEY
   workspaceFiles:
     - name: AGENTS.md
       configMapKeyRef:

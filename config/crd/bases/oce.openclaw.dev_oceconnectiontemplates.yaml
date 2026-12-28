@@ -196,6 +196,8 @@ spec:
                 type: string
               endpointHash:
                 type: string
+              hasConnectionTemplate:
+                type: boolean
               nativeAdminAtCreation:
                 description: NativeAdminAtCreation records a create-only option the
                   API cannot read back.
@@ -226,6 +228,11 @@ spec:
                   or adopted object.
                 type: string
               remoteNamespaceID:
+                type: string
+              sourceType:
+                description: |-
+                  SourceType and HasConnectionTemplate describe the observed credential
+                  source, including externally managed template links on adopted sources.
                 type: string
             type: object
         required:
