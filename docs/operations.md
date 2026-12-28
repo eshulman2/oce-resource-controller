@@ -4,7 +4,7 @@
 
 Each declaration refers to an `OCEConnection` by its local Kubernetes name. Remote children also refer to an `OceNamespace`. Credentials, ConfigMaps and all other named Kubernetes inputs must share the declaration's Kubernetes namespace. The watch is restricted to one namespace. Run a single leader-elected installation there.
 
-To create an OCE object, choose a new name and omit `adoptID`. A name collision reports `Conflict`. To adopt an existing one, verify its exact remote ID, OCE origin, remote namespace, creation-time settings and dependencies with the OCE administrator. Enter the ID before the first reconciliation. For example, the following fields on an `OceNamespace` would claim the existing object if its name and backing namespace match. Replace the illustrative ID with one from your installation.
+For a kind that supports creation, choose a new name and omit `adoptID`. A name collision reports `Conflict`. To adopt an existing object, verify its exact remote ID, OCE origin, remote namespace, creation-time settings and dependencies with the OCE administrator. Enter the ID before the first reconciliation. For example, the following fields on an `OceNamespace` would claim the existing object if its name and backing namespace match. Replace the illustrative ID with one from your installation.
 
 ```yaml
 spec:
@@ -31,6 +31,38 @@ The manager polls every 30 seconds by default. Use the manager's `--poll-interva
 - **Workspace.** On a running agent, declare up to four distinct files named `AGENTS.md`, `SOUL.md`, `IDENTITY.md` and `USER.md`. For each name, choose either `inline` text or one `configMapKeyRef` into a local ConfigMap's `data`. Each file is limited to 16 KiB of UTF-8 and must contain no NUL characters. Removing a file from the spec stops management of that file and leaves its remote content in place.
 - **Runtime.** `Running` can cause a deployment or redeployment. The controller tracks the specific revision and waits for deployment success, the active revision and declared workspace readback. `Stopped` requests a guarded stop and waits for stopped intent, no active revision and a matching draft. Remove file declarations before requesting verifiable stopped state. Live workspace reads require an active runtime.
 
+## Network ceiling and agent additions
+
+An `OceNetworkPolicyCeiling` lives in the controller's Kubernetes namespace but governs the whole OCE installation. Use one owner for the installation, including across clusters and connection aliases. Set `spec.adoptID` to the existing installation's exact `ins_…` ID and review the **complete** desired list of delegated rules. OCE previews each replacement against the current version. The controller saves it and reads it back before reporting Ready. The ceiling bounds the additions an agent may request. Changing the ceiling alone neither grants a network connection nor revokes existing running access.
+
+Deleting a finalized ceiling declaration always leaves it terminating with `DeletionBlocked` and keeps its remote rules. The controller never deletes the singleton or converts deletion into an empty rule list. To intentionally clear all delegated rules, set `spec.rules: []` on a live declaration and resume it after reviewing the installation-wide impact.
+
+Omit `spec.networkPolicy` from an `OceAgent` to leave its networking settings unmanaged. When present, `additions` is the full desired list. `additions: []` clears the agent's saved additions. The sample selects one executable, host and port. Each `ports` entry needs both `from` and `to`, even for a single port. OCE checks that the rule fits the ceiling and the selected sandbox driver.
+
+Omit `editingEnabled` to preserve the administrative gate. A changed list waits with `PolicyEditingDisabled` if the gate is closed. To manage it explicitly, set `editingEnabled: true` or `false`. Either change requires Installation and exact-Agent `administer`. Setting it to false leaves previously saved policy in place and prevents further edits that require the gate. Ordinary policy reconciliation uses the scoped permissions in the [API profile](api-compatibility.md#network-policy).
+
+The controller saves and reads back the desired policy before deploying a stopped agent. If the intended state is `Stopped`, Ready can confirm saved additions with `NetworkPolicyEnforced=False`. For `Running`, check both Ready and `NetworkPolicyEnforced=True` at the current generation. This requires the exact successful active revision and evidence that it enforces the current saved policy version. `status.networkPolicy` records the version, revision and application details for review.
+
+When OCE offers live apply, the controller requests it for the saved version and revision, then observes pending work. A failed application, an uncertain admission or missing enforcement evidence needs investigation. An already saved change can require a guarded stop and redeploy when OCE explicitly identifies a protected revision or a driver without live apply. This path requires current revision/version evidence and another successful preview. A permission failure, rejected preview, unavailable action or unknown capability cannot authorize a restart.
+
+## Native automations
+
+Each `spec.automations` entry declares a unique name, an explicit `enabled` boolean, a prompt and a schedule. Managers and readers of the Kubernetes declaration can see prompt text. Use non-secret content. The sample saves a disabled daily job at 09:00 UTC. Other schedule shapes include `{kind: every, everyMs: 3600000}` and `{kind: at, at: "2030-01-01T09:00:00Z"}`. Use a future timestamp for a new enabled one-time job.
+
+Job management starts after the running agent, revision, declared network policy and workspace have converged. A stopped agent with outstanding job management reports `AutomationsRequireRunning`. The controller keeps it stopped. Reconciliation only manages job definitions and reads history. It never runs prompts on demand or configures notifications. The Gateway can execute an enabled job on schedule, including after controller suspension or service-key revocation.
+
+| Declaration or observation | Behavior |
+| --- | --- |
+| `automations` omitted | Leaves native jobs and existing status bindings alone. |
+| `automations: []` | Removes only jobs tracked by this agent declaration. Other native jobs are preserved. |
+| New entry with a matching native name | Reports a conflict. To adopt, inspect the existing editable job, match its name and supply its exact `adoptID`. A name is never proof of ownership. |
+| Change or remove a bound entry | Reads by native job ID and sends the current opaque `configRevision` as a write precondition. The controller records identity and pending writes under `status.automations`. |
+| Create with unknown outcome | Retains the pending record. Check native jobs across all pages and inspect run history with the owner. A verified ID can be explicitly adopted under the same entry name. Without proof, keep the declaration for reviewed manual recovery. Replaying a create can schedule a duplicate. |
+| Missing bound job or uncertain delete | Retains the binding. Releasing it requires confirmed deletion followed by a scoped 404 with the pinned key identity and version. Check access, job history and recorded intent before any manual status repair. |
+| Finished, elapsed or missing one-time job | Blocks changes that could re-arm a finished or elapsed job. A missing tracked one-time job reports `OneTimeAutomationMissing` and is never automatically recreated. Resolve the old binding with the owner. Use a fresh entry name and future time for an intentionally new run. |
+
+All authorized automation operators can manage shared native jobs on the agent. Scheduled jobs use the Gateway's native policy and machine identity. Account for existing jobs when revoking a key or transferring ownership. OCE has no atomic reservation between listing names and creating a job, so coordinate changes with other operators.
+
 ## Suspend and resume
 
 Set `spec.suspend: true` on an individual declaration to pause its remote writes, including deletion. Setting it on the connection pauses all resources that select that connection. Commit the pause to Git if Argo CD manages the resource. Wait until the `Ready` condition has status `False`, reason `Suspended` and an `observedGeneration` equal to that object's `metadata.generation`. For a connection-wide pause, confirm this on the connection **and every declaration that selects it**.
@@ -50,7 +82,7 @@ When ready to resume, first update Git to reflect the intended final state, then
 
 ## Delete and recover
 
-Deleting a declaration requests deletion of its managed remote object, including **objects adopted by ID**. The `oce.openclaw.dev/finalizer` keeps Kubernetes from discarding its ownership record until cleanup completes. Deleting an `OCEConnection` only removes that local connection after its dependents are gone.
+For resources that support remote deletion, deleting a declaration requests deletion of its managed object, including **objects adopted by ID**. The `oce.openclaw.dev/finalizer` keeps Kubernetes from discarding its ownership record until cleanup completes. Ceiling declarations block deletion. Deleting an `OCEConnection` only removes that local connection after its dependents are gone.
 
 1. Remove local consumers first. For the samples, retire the agent before the credential source, then the template, then the OCE namespace. Keep the connection, access key and manager available until cleanup finishes. A suspended bound object needs an intentional resume to process deletion.
 2. Check `Ready.reason` on a terminating declaration. Local dependents and OCE conflicts block deletion. OCE filters lists by permission, so consult an administrator about external consumers. A remote namespace stays `DeletionBlocked` while it exists because OCE teardown can remove seeded resources and retained archives. Review the full impact separately with the OCE administrator before requesting namespace removal directly in OCE.

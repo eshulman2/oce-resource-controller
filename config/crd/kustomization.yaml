@@ -7,4 +7,5 @@ resources:
 - bases/oce.openclaw.dev_ocecredentialsources.yaml
 - bases/oce.openclaw.dev_ocepluginreleases.yaml
 - bases/oce.openclaw.dev_oceagents.yaml
+- bases/oce.openclaw.dev_ocenetworkpolicyceilings.yaml
 # +kubebuilder:scaffold:crdkustomizeresource

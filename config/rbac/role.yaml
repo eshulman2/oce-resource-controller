@@ -12,6 +12,7 @@ rules:
       - ocecredentialsources
       - ocepluginreleases
       - oceagents
+      - ocenetworkpolicyceilings
     verbs: ["get", "list", "watch", "update"]
   - apiGroups: ["oce.openclaw.dev"]
     resources:
@@ -21,12 +22,14 @@ rules:
       - ocecredentialsources/status
       - ocepluginreleases/status
       - oceagents/status
+      - ocenetworkpolicyceilings/status
       - oceconnections/finalizers
       - ocenamespaces/finalizers
       - oceconnectiontemplates/finalizers
       - ocecredentialsources/finalizers
       - ocepluginreleases/finalizers
       - oceagents/finalizers
+      - ocenetworkpolicyceilings/finalizers
     verbs: ["update"]
   - apiGroups: [""]
     resources: ["secrets", "configmaps"]
