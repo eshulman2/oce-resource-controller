@@ -33,7 +33,9 @@ Each grant includes a rule ID, binary selector, hostname and inclusive port rang
 
 ## Native agent automations
 
-OCE `826c587` admits only human sessions to its six native job routes. The controller needs a deployment containing [OCE PR #9094](https://github.com/openclaw/openclaw-enterprise/pull/9094), which admits eligible non-Agent ServicePrincipal API keys. On that server, every route requires both `administer` and `operate` on the exact agent for a service key. Namespace keys remain confined to their own namespace. Human sessions retain their existing `operate`, Origin and CSRF checks.
+OCE `826c587` admits only human sessions to its six native job routes. The controller requires a server release that implements the proposed Agent `manage_automations` permission and the pending service-key authorization change. [IAM Driver RFC #9095](https://github.com/openclaw/openclaw-enterprise/pull/9095) · [OCE implementation PR #9094](https://github.com/openclaw/openclaw-enterprise/pull/9094)
+
+Under the proposal, a service key can access any of the six routes, including reads and run history, only when its eligible non-Agent service principal has both `manage_automations` and `operate` on the requested agent. Namespace keys remain confined to their own namespace. Human sessions continue to require `operate` on the agent, with the existing Origin and CSRF checks on mutations.
 
 The collection is `/namespaces/{namespaceId}/agents/{agentId}/automations`. The client lists and creates jobs there, reads, updates and deletes by opaque job ID, and reads paginated run history at `/{jobId}/runs` under the collection. Updates carry `expectedConfigRevision` in the body and deletes carry it in the query. These operations need a running agent. The controller uses only the OCE HTTPS API with `x-api-key`. It has no browser session, direct Gateway credentials, pod exec or Kubernetes CronJob integration.
 

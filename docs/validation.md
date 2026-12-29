@@ -33,7 +33,9 @@ The final extension code at `7432515` passed fresh `go test -count=1 ./...`, `go
 
 The network profile was audited at OCE `392ee3a749` and checked against `826c587`. Go schema tests cover omitted and explicitly empty fields. Controller and HTTPS fixture tests cover ceiling adoption and blocked deletion, policy preview and enforcement evidence, native job ownership, revision conflicts and uncertain writes. Offline Kustomize tests check that all seven CRDs are namespaced, the Role covers their resources and subresources, and the suspended examples validate against the installed schemas. The sample cron job is disabled.
 
-[OCE PR #9094](https://github.com/openclaw/openclaw-enterprise/pull/9094) contains the service-key authorization change at `e8f60e90ec`. It passed 19 backend HTTP tests and the required isolated source review with no actionable P0–P2 findings. Its native Gateway integration test was skipped because the Docker-compatible prerequisites were unavailable. No live network or automation writes or native prompt runs were performed. The initial branch's hosted CI does not establish an extension build. Hosted CI for this extension, a container/Kind installation and interoperability with the installed `fec0f783` server were unverified at this checkpoint.
+The earlier OCE service-key implementation at `e8f60e90ec` checked Agent `administer` and `operate`. That revision passed 19 backend HTTP tests and an isolated source review with no actionable P0–P2 findings. Its native Gateway integration test was skipped because compatible Docker prerequisites were unavailable. [OCE PR #9094](https://github.com/openclaw/openclaw-enterprise/pull/9094)
+
+The revised proposal requires Agent `manage_automations` and `operate` on the same agent for service keys. Runtime verification of the dedicated permission is pending. No live network or automation writes or native prompt runs were performed. Hosted CI for this extension, a container/Kind installation and interoperability with the installed `fec0f783` server were unverified at this checkpoint.
 
 ## Namespace-specific probe and CVE kind trial (2026-12-28)
 
