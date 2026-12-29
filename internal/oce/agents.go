@@ -17,11 +17,12 @@ type CredentialBinding struct {
 // PluginSelections is the editable agent map. Saved revisions wrap it with a driver.
 type PluginSelections map[string]PluginSelection
 type PluginSelection struct {
-	Enabled      bool            `json:"enabled"`
-	Approvers    json.RawMessage `json:"approvers,omitempty"`
-	DriverPolicy json.RawMessage `json:"driverPolicy,omitempty"`
-	ToolDefaults json.RawMessage `json:"toolDefaults,omitempty"`
-	Tools        json.RawMessage `json:"tools,omitempty"`
+	Enabled       bool            `json:"enabled"`
+	ReleaseSHA256 string          `json:"releaseSha256,omitempty"`
+	Approvers     json.RawMessage `json:"approvers,omitempty"`
+	DriverPolicy  json.RawMessage `json:"driverPolicy,omitempty"`
+	ToolDefaults  json.RawMessage `json:"toolDefaults,omitempty"`
+	Tools         json.RawMessage `json:"tools,omitempty"`
 }
 
 func (p *PluginSelection) UnmarshalJSON(raw []byte) error {
@@ -30,7 +31,7 @@ func (p *PluginSelection) UnmarshalJSON(raw []byte) error {
 		fields
 		Enabled *bool `json:"enabled"`
 	}
-	if json.Unmarshal(raw, &v) != nil || v.Enabled == nil {
+	if json.Unmarshal(raw, &v) != nil || v.Enabled == nil || v.ReleaseSHA256 != "" && !validDigest.MatchString(v.ReleaseSHA256) {
 		return ErrProtocol
 	}
 	*p = PluginSelection(v.fields)

@@ -24,18 +24,26 @@ type importedPolicy struct {
 	} `json:"servers"`
 }
 
-// Only an imported catalog key selects an immutable release in this API.
 // Preserve the original policy bytes when sending the reviewed selection.
 func validatePlugin(id string, selection oce.PluginSelection) error {
+	if selection.ReleaseSHA256 != "" && !releaseDigest.MatchString(selection.ReleaseSHA256) {
+		return problem("InvalidSpec", "Use 64 lowercase hexadecimal digits for releaseSha256.")
+	}
 	if !selection.Enabled {
 		return nil
 	}
+	if strings.HasPrefix(id, "occ-plugin:") {
+		return validateManagedPlugin(id, selection)
+	}
 	digest, ok := strings.CutPrefix(id, "occ-import:")
 	if !ok {
-		return problem("Unsupported", "Enable only a published plugin pinned by its occ-import catalog ID. Bundled releases cannot be verified.")
+		return problem("Unsupported", "Enable a published occ-import ID or a versioned occ-plugin ID with releaseSha256.")
 	}
 	if !releaseDigest.MatchString(digest) {
 		return problem("InvalidSpec", "Use occ-import: followed by the 64 lowercase hexadecimal digits of the release digest.")
+	}
+	if selection.ReleaseSHA256 != "" && selection.ReleaseSHA256 != digest {
+		return problem("InvalidSpec", "The imported catalog digest and releaseSha256 must match.")
 	}
 	if len(selection.DriverPolicy) == 0 {
 		return nil

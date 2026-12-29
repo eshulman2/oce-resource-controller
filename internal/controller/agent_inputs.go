@@ -53,7 +53,7 @@ func (s *session) agentInputs(spec api.OceAgentSpec) (agentInputs, error) {
 		if _, dup := plugins[p.CatalogID]; dup || p.CatalogID == "" {
 			return want, oce.ErrInvalid
 		}
-		selection := oce.PluginSelection{Enabled: p.Enabled}
+		selection := oce.PluginSelection{Enabled: p.Enabled, ReleaseSHA256: p.ReleaseSHA256}
 		if p.Policy != nil {
 			var fields map[string]json.RawMessage
 			if json.Unmarshal(p.Policy.Raw, &fields) != nil || fields == nil {
@@ -161,7 +161,12 @@ func (d agentInputs) matchesRevision(rev *oce.Revision) (bool, error) {
 	if rev.Plugins != nil {
 		plugins = rev.Plugins.Plugins
 	}
-	if !d.matchesSettings(rev.Harness.Mode, plugins, rev.HarnessAuth) {
+	// OCE removes idle MCP bindings from revisions, while preserving them in
+	// the editable draft. Compare the same admitted selection shape.
+	expected := d
+	activePlugins := revisionPlugins(*d.draft.Plugins)
+	expected.draft.Plugins = &activePlugins
+	if !expected.matchesSettings(rev.Harness.Mode, plugins, rev.HarnessAuth) {
 		return false, nil
 	}
 	direct := make(map[string]string)
@@ -170,7 +175,25 @@ func (d agentInputs) matchesRevision(rev *oce.Revision) (bool, error) {
 	}
 	derived := map[string]bool{}
 	for id, selection := range plugins {
-		if !selection.Enabled || !strings.HasPrefix(id, "occ-import:") {
+		if !selection.Enabled {
+			continue
+		}
+		if strings.HasPrefix(id, "occ-plugin:") {
+			policy, err := parseManagedPolicy(selection.DriverPolicy)
+			if err != nil {
+				return false, err
+			}
+			for _, source := range policy.Credentials {
+				derived[source] = true
+			}
+			for _, server := range policy.Servers {
+				if source := server.sourceID(); source != "" {
+					derived[source] = true
+				}
+			}
+			continue
+		}
+		if !strings.HasPrefix(id, "occ-import:") {
 			continue
 		}
 		var policy importedPolicy

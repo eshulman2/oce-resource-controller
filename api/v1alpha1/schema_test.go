@@ -91,6 +91,8 @@ func TestAdmission(t *testing.T) {
 		{"invalid execution mode", "oceagents", agent + `,"executionMode":"arbitrary"`, false},
 		{"empty harness reference", "oceagents", agent + `,"harnessCredentialSourceRef":{}`, false},
 		{"ambiguous plugin", "oceagents", agent + `,"plugins":[{"catalogID":"builtin","pluginReleaseRef":{"name":"p"},"enabled":true}]`, false},
+		{"managed plugin pin", "oceagents", agent + `,"plugins":[{"catalogID":"occ-plugin:review@1.0.0","enabled":true,"releaseSha256":"` + archiveSHA + `"}]`, true},
+		{"malformed plugin pin", "oceagents", agent + `,"plugins":[{"catalogID":"occ-plugin:review@1.0.0","enabled":true,"releaseSha256":"latest"}]`, false},
 		{"invalid runtime", "oceagents", strings.Replace(agent, "Running", "Unknown", 1), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

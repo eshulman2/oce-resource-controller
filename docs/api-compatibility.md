@@ -19,6 +19,23 @@ The client can list visible agents, sources, usable templates, presets and servi
 
 Set `OCEConnection.spec.probeNamespaceID` when using a namespace-scoped service key. The controller uses the existing `GET /namespaces/{id}` operation and validates the returned namespace identity. Without the field, it uses `GET /namespaces` as before. A failed namespace probe remains a readiness failure; the controller does not retry through installation-wide listing. This option changes the probe only, not the key's permissions or the targets of managed declarations.
 
+## Plugin selections
+
+The current selection contract was checked against OCE source commit `4f642abb9fbbbd26d21ad31b5b3cfcc571301ae1`, in `packages/contracts/src/drivers/plugin/import-package.ts` and `apps/controller/src/drivers/plugin/managed-catalog.ts` (`resolvePlugin` and `revisionSelections`). It extends the older imported-plugin profile without changing publication operations.
+
+```yaml
+plugins:
+- catalogID: occ-plugin:cve-workflow@0.1.3
+  enabled: true
+  releaseSha256: <64-lowercase-hex-digest>
+```
+
+Copy the exact catalog ID, including its version suffix; OCE can encode a manifest version in that suffix. The controller carries `releaseSha256` in create/update requests and reads it from saved drafts and revisions. An enabled versioned selection without a valid pin fails before Agent writes. OCE resolves the published release and rejects a changed digest; the controller does not choose a newer release or substitute an ID.
+
+Current managed releases accept `enabled`, `releaseSha256` and optional `policy.driverPolicy` component bindings. MCP server entries use `sourceId` and a map of selected `tools`, with optional per-tool `approval: none` or `all_actions`. A public server requires explicit `sourceId: null`. Skill account bindings use the `credentials` map. OCE validates the selected slots, Sources, tools and approval support. The older imported policy is not interchangeable with this shape.
+
+The controller compares release pins before reporting readiness. OCE retains idle MCP accounts in a draft but omits them and their credentials from its revision; the controller applies the same comparison rule. Other missing or unexplained credential snapshots remain errors.
+
 ## Network policy
 
 The networking contracts were audited at OCE `392ee3a749` and matched in the relevant files at `826c587`. The original core baseline lacks the installation ceiling administration endpoints. It also has older policy-view and preview shapes. Use a server supporting the audited network profile to manage these fields.
