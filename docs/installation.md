@@ -39,6 +39,8 @@ Use an API key issued for the intended OCE origin with the permissions required 
 
 The optional `example-ceiling-admin` connection references a separate `oce-ceiling-api-key` Secret with data key `api-key`. Supply an installation-scoped service key with Installation `administer` only if managing the ceiling. Configure the same OCE origin and any private CA on both connections. For a namespace-scoped key, set `OCEConnection.spec.probeNamespaceID` to an existing namespace the key can read. Readiness then calls `GET /namespaces/{id}` and needs no namespace-list or installation-administrator grant. When this field is omitted, readiness still calls `GET /namespaces`. The probe does not grant access to other resource operations.
 
+Even the disabled sample job needs a server with the proposed automation authorization change. The proposal grants existing keys no new permissions. Use a dedicated OCE Role with `manage_automations` and `operate`. Bind it on the specific Agent to both the human responsible for granting access and the controller's non-Agent service principal. The human needs coverage of both permissions before delegating them. Issuing a service key also requires Installation `administer` and coverage of the principal's grants. Keep the automation permissions out of the shared bootstrap Role. See the [automation API profile](api-compatibility.md#native-agent-automations).
+
 If your local `API_KEY_FILE` contains just the printable API key with no trailing newline, create the first Secret directly.
 
 ```sh

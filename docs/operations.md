@@ -50,6 +50,8 @@ When OCE offers live apply, the controller requests it for the saved version and
 
 Each `spec.automations` entry declares a unique name, an explicit `enabled` boolean, a prompt and a schedule. Managers and readers of the Kubernetes declaration can see prompt text. Use non-secret content. The sample saves a disabled daily job at 09:00 UTC. Other schedule shapes include `{kind: every, everyMs: 3600000}` and `{kind: at, at: "2030-01-01T09:00:00Z"}`. Use a future timestamp for a new enabled one-time job.
 
+For `AccessDenied`, verify that the deployed OCE server supports the proposed service-key authorization change. Check the key's namespace scope and its non-Agent service principal's `manage_automations` and `operate` permissions on this agent. A successful Console session checks the human caller's access. The controller authenticates independently with its service key.
+
 Job management starts after the running agent, revision, declared network policy and workspace have converged. A stopped agent with outstanding job management reports `AutomationsRequireRunning`. The controller keeps it stopped. Reconciliation only manages job definitions and reads history. It never runs prompts on demand or configures notifications. The Gateway can execute an enabled job on schedule, including after controller suspension or service-key revocation.
 
 | Declaration or observation | Behavior |
